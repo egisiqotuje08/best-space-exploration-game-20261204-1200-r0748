@@ -137,6 +137,8 @@ function lanePillClear(state, cx, cy, w, h) {
   }
   if (hits(0, 292, 145, 312)) return false;
   if (hits(10, 416, 130, 436)) return false;
+  // A live banner owns the top strip; no pill slides under it.
+  if (state.banner && state.time <= state.banner.until && hits(84, 10, 556, 86)) return false;
   return true;
 }
 

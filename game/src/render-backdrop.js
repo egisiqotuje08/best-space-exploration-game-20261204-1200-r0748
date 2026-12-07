@@ -9,6 +9,7 @@ export function drawMapBackdrop(ctx, state) {
   ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
   drawNebulaWashes(ctx);
   drawStarfield(ctx, state);
+  drawComet(ctx, state);
 }
 
 function drawNebulaWashes(ctx) {
@@ -56,4 +57,37 @@ export function drawGravityWells(ctx, state) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+}
+
+// A slow comet crossing the south-east dark: head, coma and a fading
+// tail, drawn with the backdrop so the noise front can swallow it like
+// everything else east. The system has weather, not just stations.
+function drawComet(ctx, state) {
+  const drift = (state.time * 1.6) % 46;
+  const hx = 812 - drift;
+  const hy = 452 + drift * 0.42;
+  const tailX = hx + 74;
+  const tailY = hy - 52;
+  for (let s = 0; s < 3; s++) {
+    const spread = (s - 1) * 7;
+    const grad = ctx.createLinearGradient(hx, hy, tailX, tailY + spread);
+    grad.addColorStop(0, 'rgba(190, 240, 255, 0.5)');
+    grad.addColorStop(1, 'rgba(190, 240, 255, 0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.6 - s * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.quadraticCurveTo(hx + 38, hy - 20 + spread * 0.4, tailX, tailY + spread);
+    ctx.stroke();
+  }
+  const coma = ctx.createRadialGradient(hx, hy, 0.5, hx, hy, 13);
+  coma.addColorStop(0, 'rgba(230, 250, 255, 0.95)');
+  coma.addColorStop(0.4, 'rgba(160, 220, 245, 0.45)');
+  coma.addColorStop(1, 'rgba(160, 220, 245, 0)');
+  ctx.fillStyle = coma;
+  ctx.fillRect(hx - 13, hy - 13, 26, 26);
+  ctx.fillStyle = '#f4fcff';
+  ctx.beginPath();
+  ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
+  ctx.fill();
 }

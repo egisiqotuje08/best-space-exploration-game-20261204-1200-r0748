@@ -7,7 +7,7 @@ import { PALETTE, WORLD_COLORS } from './render-palette.js';
 import { drawMapLabel } from './render-labels.js';
 import { siteSwallowEta, formatClock } from './dissonance-front.js';
 import { siteToneIsNamed } from './discoveries.js';
-import { traceWorldDisc, drawWorldSurface, drawTerminator } from './render-surfaces.js';
+import { traceWorldDisc, drawWorldSurface, drawTerminator, drawShardSpires } from './render-surfaces.js';
 
 export function drawWorlds(ctx, state) {
   for (const site of state.sites) {
@@ -35,6 +35,7 @@ function drawOneWorld(ctx, state, site) {
 
   drawWorldSurface(ctx, site);
   drawTerminator(ctx, site);
+  if (site.kind === 'shard') drawShardSpires(ctx, site);
   if (site.kind === 'ringed') {
     drawRingShadow(ctx, site);
     drawPlanetRingFront(ctx, site);

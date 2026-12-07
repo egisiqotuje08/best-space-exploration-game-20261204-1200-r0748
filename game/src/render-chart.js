@@ -10,23 +10,54 @@ import { marketQuotes } from './market.js';
 import { cacheBonus } from './upgrades.js';
 import { contractTargetSite } from './contracts.js';
 
+// The mine belt as matter, not icons: each mine is a jagged rock
+// chunk with a lit north-west rim, iron spikes, and one blinking red
+// eye — a belt you believe would tear a hull.
 export function drawMineBelt(ctx, state) {
   if (!state.minesRevealed) return;
   for (const mine of state.mines) {
     if (!mine.alive) continue;
-    const blink = Math.sin(state.time * 4 + mine.x) > 0;
-    ctx.strokeStyle = PALETTE.danger;
-    ctx.lineWidth = 2;
-    for (let s = 0; s < 6; s++) {
-      const a = (s / 6) * Math.PI * 2 + 0.4;
+    const seed = Math.round(mine.x * 7 + mine.y * 13);
+    const rockR = 9.5;
+    ctx.fillStyle = '#4d4238';
+    ctx.beginPath();
+    for (let s = 0; s < 7; s++) {
+      const a = (s / 7) * Math.PI * 2 + (seed % 5) * 0.22;
+      const rr = rockR * (0.78 + ((seed >> (s % 4)) % 3) * 0.14);
+      const px = mine.x + Math.cos(a) * rr;
+      const py = mine.y + Math.sin(a) * rr;
+      if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    // Lit rim where the system light catches the rock.
+    ctx.strokeStyle = 'rgba(255, 222, 180, 0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(mine.x, mine.y, rockR * 0.92, Math.PI * 1.02, Math.PI * 1.58);
+    ctx.stroke();
+    // Iron spikes, short and uneven.
+    ctx.strokeStyle = '#9a8d7a';
+    ctx.lineWidth = 1.7;
+    for (let s = 0; s < 5; s++) {
+      const a = (s / 5) * Math.PI * 2 + 0.5 + (seed % 3) * 0.18;
       ctx.beginPath();
-      ctx.moveTo(mine.x + Math.cos(a) * 4, mine.y + Math.sin(a) * 4);
-      ctx.lineTo(mine.x + Math.cos(a) * 11, mine.y + Math.sin(a) * 11);
+      ctx.moveTo(mine.x + Math.cos(a) * rockR * 0.7, mine.y + Math.sin(a) * rockR * 0.7);
+      ctx.lineTo(mine.x + Math.cos(a) * (rockR + 4.5), mine.y + Math.sin(a) * (rockR + 4.5));
       ctx.stroke();
+    }
+    // The eye: blinks, so the belt feels armed.
+    const blink = Math.sin(state.time * 4 + mine.x) > 0;
+    if (blink) {
+      const glow = ctx.createRadialGradient(mine.x, mine.y, 0.5, mine.x, mine.y, 8);
+      glow.addColorStop(0, 'rgba(255, 120, 130, 0.75)');
+      glow.addColorStop(1, 'rgba(255, 120, 130, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(mine.x - 8, mine.y - 8, 16, 16);
     }
     ctx.fillStyle = blink ? '#ffd7da' : PALETTE.danger;
     ctx.beginPath();
-    ctx.arc(mine.x, mine.y, 5.5, 0, Math.PI * 2);
+    ctx.arc(mine.x, mine.y, 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -178,31 +209,6 @@ export function drawContractMarkers(ctx, state) {
   }
 }
 
-// The discovery landing: tone-coloured rings bursting off a world whose
-// harmonic was just recorded, so the find reads in a still frame.
-export function drawDiscoveryPulse(ctx, state) {
-  const pulse = state.discoveryPulse;
-  if (!pulse || state.time > pulse.until) return;
-  ctx.strokeStyle = pulse.color;
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.arc(pulse.x, pulse.y, pulse.radius + 20, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.globalAlpha = 0.5;
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.arc(pulse.x, pulse.y, pulse.radius + 40, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.globalAlpha = 0.25;
-  ctx.beginPath();
-  ctx.arc(pulse.x, pulse.y, pulse.radius + 62, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-}
-
-// The drift trail: where the ship has been, fading astern, so speed and
-// heading read in a still frame. Long bright trail, fast ship; stub, slow.
-
 export function drawDiscoveryBanner(ctx, state) {
   const banner = state.banner;
   if (!banner || state.time > banner.until) return;
@@ -225,3 +231,4 @@ export function drawDiscoveryBanner(ctx, state) {
 // A label on a dark pill: route prices stay readable where they cross
 // planet names, the way chart annotations sit on top of the chart.
 // Alpha sets the pill's rank in the chart hierarchy.
+

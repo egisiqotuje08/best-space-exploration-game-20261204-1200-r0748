@@ -5,7 +5,8 @@
 import { drawMapBackdrop, drawGravityWells } from './render-backdrop.js';
 import { drawWorlds } from './render-worlds.js';
 import { drawEchoLanes, drawLaneLabels, drawPlottedCourse } from './render-lanes.js';
-import { drawMineBelt, drawFuelCaches, drawHomeBeacon, drawDissonanceFront, drawContractMarkers, drawDiscoveryPulse, drawDiscoveryBanner } from './render-chart.js';
+import { drawMineBelt, drawFuelCaches, drawHomeBeacon, drawDissonanceFront, drawContractMarkers } from './render-chart.js';
+import { drawDerelict, drawDiscoveryPulse, drawDiscoveryBanner } from './render-scenery.js';
 import { drawSurveyShip, drawShipTrail, drawParticles } from './render-ship.js';
 import { drawScanEffects } from './render-scan.js';
 
@@ -19,6 +20,7 @@ export function renderMap(ctx, state) {
   drawMineBelt(ctx, state);
   drawFuelCaches(ctx, state);
   drawHomeBeacon(ctx, state);
+  drawDerelict(ctx, state);
   drawWorlds(ctx, state);
   // Chart annotations sit on top of the worlds they annotate.
   drawLaneLabels(ctx, state);
