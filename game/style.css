@@ -1,10 +1,6 @@
-/* The Quiet Choir — page shell. The game draws everything on one canvas;
-   this sheet only centres it on a deep-space backdrop. */
-
-:root {
-  --deep-space: #04090f;
-  --panel-edge: #1d3a4a;
-}
+/* The Quiet Choir — page shell.
+   The game itself is one 1280x720 canvas; the page only frames it in
+   deep-space dark so the chart's own glow carries the scene. */
 
 * {
   box-sizing: border-box;
@@ -14,34 +10,44 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--deep-space);
-  color: #e9f2f3;
-  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  min-height: 100%;
 }
 
-#stage {
+body {
+  background-color: #04090f;
+  background-image: radial-gradient(ellipse 90% 70% at 50% 38%, #0a1a2b 0%, #04090f 72%);
+  color: #8fb3c0;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 100vh;
+}
+
+.stage {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 10px;
-  padding: 12px;
+  padding: 18px 12px;
+  max-width: 100vw;
 }
 
 #game-canvas {
+  display: block;
   width: min(1280px, 100%);
   height: auto;
-  border: 2px solid var(--panel-edge);
-  border-radius: 10px;
-  box-shadow: 0 0 42px rgba(101, 230, 224, 0.14), 0 18px 50px rgba(0, 0, 0, 0.65);
-  background: #07111f;
-  cursor: crosshair;
+  background-color: #050d18;
+  border: 1px solid #1d3a4a;
+  border-radius: 6px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.65), 0 0 90px rgba(57, 194, 215, 0.07);
 }
 
-#fallback-note {
+.caption {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: #5f7d8c;
-  letter-spacing: 0.04em;
+  text-align: center;
 }

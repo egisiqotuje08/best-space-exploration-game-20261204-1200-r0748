@@ -1,33 +1,41 @@
-// ship-flight.js — the survey vessel MOTH: thrust that costs fuel, drift
-// that keeps its momentum, gravity that bends a course, and the bumps that
-// remind a pilot the worlds are solid.
+// ship-flight.js — how MOTH moves.
+//
+// Thrust is honest: 98 px/s² of acceleration burning 1.6 fuel a
+// second, halved while riding a paid echo lane, and drift is nearly
+// free — momentum decays at 0.055/s, so a course is flown as much by
+// letting go as by burning. Speed caps at 152 px/s in open space and
+// 196 inside a lane current. Gravity wells bend a drift whether they
+// are charted or not, world discs scrape the hull, and a ship with
+// dry tanks and no way home is stranded.
 
-import { MAP_WIDTH, MAP_HEIGHT, distanceBetween } from './world-star-map.js';
-import { courseFuelFactor } from './upgrades.js';
+import { HOME_BEACON, MAP_HEIGHT, MAP_WIDTH, distanceBetween } from './world-star-map.js';
+import { laneToll } from './market.js';
 
 export const SHIP = {
-  thrustAccel: 98,          // px/s^2 while a thruster key is held
-  maxSpeed: 152,            // px/s in open space
-  laneMaxSpeed: 196,        // px/s inside an echo lane
-  driftDamping: 0.055,      // per-second exponential coast-down
-  fuelBurnPerSecond: 1.6,   // fuel units while thrusting
-  laneFuelFactor: 0.5,      // echo lanes halve the burn
-  hull: 100,
   fuel: 100,
-  radius: 13,
+  hull: 100,
+  radius: 16,
 };
+
+const THRUST_ACCEL = 98;
+const BURN_PER_SECOND = 1.6;
+const LANE_BURN_PER_SECOND = 0.8;
+const DRIFT_DAMPING = 0.055;
+const OPEN_SPEED_CAP = 152;
+const LANE_SPEED_CAP = 196;
+const COLLISION_CLEARANCE = 10;
+const STRANDED_SECONDS = 3;
 
 export function createSurveyShip() {
   return {
-    x: 118,
+    x: 120,
     y: 360,
     vx: 0,
     vy: 0,
-    angle: 0,               // radians; 0 points east, toward the system
-    thrusting: false,
+    angle: 0,
     thrustAngle: 0,
-    bumpCooldown: 0,
-    strandedTimer: 0,
+    thrusting: false,
+    strandedFor: 0,
   };
 }
 
@@ -35,31 +43,39 @@ export function shipSpeed(ship) {
   return Math.sqrt(ship.vx * ship.vx + ship.vy * ship.vy);
 }
 
-// One physics step: thrust (paid in fuel), gravity from charted wells, a
-// whisper of damping, then the speed cap — raised inside an echo lane.
-export function stepShipFlight(state, thrustVector, dt) {
-  const ship = state.ship;
-  const inLane = state.laneProximity < 22;
+function ridingPaidLane(state) {
+  return Boolean(state.laneCharge && state.laneCharge.inside) &&
+    state.salvage >= laneToll(state);
+}
 
-  ship.thrusting = false;
-  if ((thrustVector.x !== 0 || thrustVector.y !== 0) && state.fuel > 0) {
-    // The Cantus Drive sips where the stock drive gulps: −20% burn.
-    const burn = SHIP.fuelBurnPerSecond * (inLane ? SHIP.laneFuelFactor : 1) * courseFuelFactor(state) * dt;
-    state.fuel = Math.max(0, state.fuel - burn);
-    ship.vx += thrustVector.x * SHIP.thrustAccel * dt;
-    ship.vy += thrustVector.y * SHIP.thrustAccel * dt;
-    ship.thrusting = true;
-    ship.thrustAngle = Math.atan2(thrustVector.y, thrustVector.x);
-    ship.angle = ship.thrustAngle;
+// Advance the ship one tick: thrust, gravity, drift damping, the
+// speed cap, then integration against the chart's edge.
+export function stepShipFlight(state, thrust, dt) {
+  const ship = state.ship;
+  const thrustMag = Math.sqrt(thrust.x * thrust.x + thrust.y * thrust.y);
+  ship.thrusting = thrustMag > 0.01 && state.fuel > 0;
+  if (ship.thrusting) {
+    ship.vx += thrust.x * THRUST_ACCEL * dt;
+    ship.vy += thrust.y * THRUST_ACCEL * dt;
+    ship.thrustAngle = Math.atan2(thrust.y, thrust.x);
+    const burn = ridingPaidLane(state) ? LANE_BURN_PER_SECOND : BURN_PER_SECOND;
+    state.fuel = Math.max(0, state.fuel - burn * dt);
   }
 
-  applyGravityWells(state, dt);
+  for (const well of state.wells) {
+    const dist = distanceBetween(ship.x, ship.y, well.x, well.y);
+    if (dist < well.radius && dist > 4) {
+      const pull = well.strength / (dist * dist);
+      ship.vx += ((well.x - ship.x) / dist) * pull * dt;
+      ship.vy += ((well.y - ship.y) / dist) * pull * dt;
+    }
+  }
 
-  const coast = Math.exp(-SHIP.driftDamping * dt);
-  ship.vx *= coast;
-  ship.vy *= coast;
+  const damping = Math.exp(-DRIFT_DAMPING * dt);
+  ship.vx *= damping;
+  ship.vy *= damping;
 
-  const cap = inLane ? SHIP.laneMaxSpeed : SHIP.maxSpeed;
+  const cap = ridingPaidLane(state) ? LANE_SPEED_CAP : OPEN_SPEED_CAP;
   const speed = shipSpeed(ship);
   if (speed > cap) {
     ship.vx = (ship.vx / speed) * cap;
@@ -68,68 +84,54 @@ export function stepShipFlight(state, thrustVector, dt) {
 
   ship.x += ship.vx * dt;
   ship.y += ship.vy * dt;
+  if (ship.x < 18) { ship.x = 18; ship.vx = Math.max(0, ship.vx); }
+  if (ship.x > MAP_WIDTH - 18) { ship.x = MAP_WIDTH - 18; ship.vx = Math.min(0, ship.vx); }
+  if (ship.y < 18) { ship.y = 18; ship.vy = Math.max(0, ship.vy); }
+  if (ship.y > MAP_HEIGHT - 18) { ship.y = MAP_HEIGHT - 18; ship.vy = Math.min(0, ship.vy); }
 
-  // The map edge is a soft wall: the survey area ends, the ship slides.
-  if (ship.x < 16) { ship.x = 16; ship.vx = Math.abs(ship.vx) * 0.4; }
-  if (ship.x > MAP_WIDTH - 16) { ship.x = MAP_WIDTH - 16; ship.vx = -Math.abs(ship.vx) * 0.4; }
-  if (ship.y < 16) { ship.y = 16; ship.vy = Math.abs(ship.vy) * 0.4; }
-  if (ship.y > MAP_HEIGHT - 16) { ship.y = MAP_HEIGHT - 16; ship.vy = -Math.abs(ship.vy) * 0.4; }
-
-  if (!ship.thrusting && speed > 14) {
+  if (shipSpeed(ship) > 8) {
     ship.angle = Math.atan2(ship.vy, ship.vx);
   }
-  if (ship.bumpCooldown > 0) ship.bumpCooldown -= dt;
 }
 
-export function applyGravityWells(state, dt) {
-  const ship = state.ship;
-  for (const well of state.wells) {
-    if (!well.charted) continue;
-    const dist = distanceBetween(ship.x, ship.y, well.x, well.y);
-    if (dist >= well.radius || dist < 1) continue;
-    const pull = Math.min(34, well.strength * (1 - dist / well.radius));
-    ship.vx += ((well.x - ship.x) / dist) * pull * dt;
-    ship.vy += ((well.y - ship.y) / dist) * pull * dt;
-  }
-}
-
-// Worlds are solid: touching one bounces the ship off and costs hull, with
-// a short grace period so one scrape is not three.
+// World discs are solid. The ship is pushed out along the contact
+// normal and its inward velocity reflected, damped; the world it
+// scraped is returned so the caller can charge the hull.
 export function resolveSiteCollisions(state) {
   const ship = state.ship;
-  if (ship.bumpCooldown > 0) return null;
   for (const site of state.sites) {
     const dist = distanceBetween(ship.x, ship.y, site.x, site.y);
-    const touch = site.radius + SHIP.radius;
-    if (dist < touch && dist > 0.01) {
-      const nx = (ship.x - site.x) / dist;
-      const ny = (ship.y - site.y) / dist;
-      ship.x = site.x + nx * (touch + 2);
-      ship.y = site.y + ny * (touch + 2);
-      const dot = ship.vx * nx + ship.vy * ny;
-      ship.vx = (ship.vx - 2 * dot * nx) * 0.45;
-      ship.vy = (ship.vy - 2 * dot * ny) * 0.45;
-      ship.bumpCooldown = 1.1;
-      return site;
+    const minDist = site.radius + COLLISION_CLEARANCE;
+    if (dist >= minDist || dist < 0.01) continue;
+    const nx = (ship.x - site.x) / dist;
+    const ny = (ship.y - site.y) / dist;
+    ship.x = site.x + nx * minDist;
+    ship.y = site.y + ny * minDist;
+    const inward = ship.vx * nx + ship.vy * ny;
+    if (inward < 0) {
+      ship.vx -= 1.4 * inward * nx;
+      ship.vy -= 1.4 * inward * ny;
     }
+    return site;
   }
   return null;
 }
 
-// Stranded means: tanks dry, barely moving, and nothing left to scan for
-// rescue. The pilot gets a few seconds of warning before the run ends.
+// Stranded means dry tanks, no momentum worth the name, and no beacon
+// within reach — held for a few seconds so a coasting ship that can
+// still drift home is never written off early.
 export function updateStrandedWatch(state, dt) {
   const ship = state.ship;
-  const canStillScan = state.sites.some(
-    (s) => !s.recorded && !s.swallowed && distanceBetween(ship.x, ship.y, s.x, s.y) < 170
-  );
-  const nearCache = state.caches.some(
-    (c) => !c.taken && distanceBetween(ship.x, ship.y, c.x, c.y) < 60
-  );
-  if (state.fuel <= 0 && shipSpeed(ship) < 7 && !canStillScan && !nearCache) {
-    ship.strandedTimer += dt;
-  } else {
-    ship.strandedTimer = 0;
+  if (state.fuel > 0) {
+    ship.strandedFor = 0;
+    return false;
   }
-  return ship.strandedTimer > 3;
+  const homeDist = distanceBetween(ship.x, ship.y, HOME_BEACON.x, HOME_BEACON.y);
+  const nearHome = homeDist <= HOME_BEACON.dockRadius + 16;
+  if (shipSpeed(ship) < 6 && !nearHome) {
+    ship.strandedFor += dt;
+  } else {
+    ship.strandedFor = 0;
+  }
+  return ship.strandedFor >= STRANDED_SECONDS;
 }

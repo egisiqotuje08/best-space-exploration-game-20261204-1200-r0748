@@ -1,115 +1,124 @@
-// discoveries.js — what a recorded harmonic does to the map. Every tone
-// changes the next decision: a lane opens, a danger is charted, a cache
-// appears, the timetable resolves, or a quiet gap opens in the noise.
-// Every tone also pays the Choir's tithe: salvage to spend in the
-// Choirworks or on the market's moving prices.
+// discoveries.js — what a recorded harmonic changes.
+//
+// Recording a world's tone is never just a point: each discovery
+// rewires the next decision. Nacre opens the lane north, Bellwether
+// charts the mine belt so courses bend, Quietus buys a doorway in the
+// noise and patches the hull, Lumen and Cinderwake mark fuel caches,
+// Morrow publishes the front's timetable, Vesper names every tone and
+// opens its lane, and the far worlds open the lanes that make the
+// ride home cheaper than the ride out. Five harmonics win the survey.
 
-import { findSiteById } from './world-star-map.js';
+import { distanceBetween, findSiteById } from './world-star-map.js';
+import { maxHull } from './upgrades.js';
 
 export const HARMONICS_TO_WIN = 5;
-export const CACHE_FUEL = 30;
-export const HARMONIC_SALVAGE = 8;
+const HARMONIC_PAYOUT = 8;
+const QUIET_GAP_SECONDS = 30;
+const QUIETUS_HULL_PATCH = 15;
+const CACHE_PICKUP_REACH = 16;
 
 export function createCache(x, y, revealedBy) {
   return { x, y, radius: 15, taken: false, revealedBy, pulse: 0 };
 }
 
-// Record a site's harmonic and fire its discovery. Returns the log lines
-// the ship computer writes, so the find lands in words as well as light.
-export function recordHarmonic(state, site) {
-  site.recorded = true;
-  state.harmonics.push(site.tone);
-  state.salvage += HARMONIC_SALVAGE;
-  const lines = [
-    { tag: 'TONE', text: site.tone + ' recorded at ' + site.name + '. +◆' + HARMONIC_SALVAGE },
-  ];
-  applyDiscoveryEffect(state, site, lines);
-  return lines;
+function openLane(state, laneId) {
+  const lane = state.lanes.find((candidate) => candidate.id === laneId);
+  if (lane) lane.open = true;
 }
 
+// Apply one world's discovery effect, appending ship-log lines for
+// whatever changed. Kept separate from recordHarmonic so staging can
+// replay discoveries without re-paying the harmonic itself.
 export function applyDiscoveryEffect(state, site, lines) {
+  for (const well of state.wells) {
+    if (well.siteId === site.id) well.charted = true;
+  }
   switch (site.id) {
     case 'nacre':
-      openEchoLane(state, 'lane-nacre-bellwether');
-      lines.push({ tag: 'LANE', text: 'Lane NACRE to BELLWETHER: half burn.' });
+      openLane(state, 'lane-nacre-bellwether');
+      lines.push({ tag: 'LANE', text: 'Echo lane NACRE → BELLWETHER open.' });
       break;
     case 'bellwether':
       state.minesRevealed = true;
       lines.push({ tag: 'CHART', text: 'Mine belt charted on the THORN line.' });
       break;
     case 'quietus':
-      state.quietGap.until = state.time + 26;
-      state.quietGap.y = state.ship.y;
-      state.hull = Math.min(125, state.hull + 20);
-      lines.push({ tag: 'QUIET', text: 'Quiet gap open 26s. Hull +20.' });
+      state.quietGap = { until: state.time + QUIET_GAP_SECONDS, y: site.y };
+      state.hull = Math.min(maxHull(state), state.hull + QUIETUS_HULL_PATCH);
+      lines.push({ tag: 'QUIET', text: 'Quiet gap opened in the front. Hull patched +15.' });
       break;
     case 'lumen':
       state.caches.push(createCache(560, 455, 'lumen'));
-      lines.push({ tag: 'CACHE', text: 'Cache marked SE of LUMEN.' });
+      lines.push({ tag: 'CACHE', text: 'Fuel cache marked south-east of LUMEN.' });
       break;
     case 'cinderwake':
       state.caches.push(createCache(320, 468, 'cinderwake'));
-      lines.push({ tag: 'CACHE', text: 'Cache marked N of CINDERWAKE.' });
+      lines.push({ tag: 'CACHE', text: 'Fuel cache marked north of CINDERWAKE.' });
       break;
-    case 'morrow': {
-      const eddy = state.wells.find((w) => w.id === 'morrow-eddy');
-      if (eddy) eddy.charted = true;
-      lines.push({ tag: 'CHART', text: 'Cold eddy charted: ride its bend.' });
-      break;
-    }
-    case 'vesper':
+    case 'morrow':
       state.frontTimetableKnown = true;
-      lines.push({ tag: 'CHART', text: 'Front timetable known per site.' });
+      lines.push({ tag: 'CHART', text: 'Front timetable charted: noise ETAs on every world.' });
+      break;
+    case 'vesper':
+      state.allTonesNamed = true;
+      openLane(state, 'lane-bellwether-vesper');
+      lines.push({ tag: 'CHART', text: 'Every tone named on the chart.' });
+      lines.push({ tag: 'LANE', text: 'Echo lane BELLWETHER to VESPER open.' });
       break;
     case 'asterveil':
-      state.allTonesNamed = true;
-      lines.push({ tag: 'CHART', text: 'All tones named. Choose the fifth.' });
+      openLane(state, 'lane-asterveil-thorn');
+      lines.push({ tag: 'LANE', text: 'Echo lane ASTER VEIL to THORN open.' });
       break;
     case 'thorn':
-      openEchoLane(state, 'lane-thorn-lumen');
-      lines.push({ tag: 'LANE', text: 'Lane THORN to LUMEN open.' });
+      openLane(state, 'lane-thorn-kestrel');
+      lines.push({ tag: 'LANE', text: 'Echo lane THORN to KESTREL open.' });
       break;
     case 'kestrel':
-      openEchoLane(state, 'lane-kestrel-home');
-      lines.push({ tag: 'LANE', text: 'Lane KESTREL to HOME open.' });
+      openLane(state, 'lane-kestrel-home');
+      lines.push({ tag: 'LANE', text: 'Echo lane KESTREL to HOME open.' });
       break;
     default:
       break;
   }
 }
 
-export function openEchoLane(state, laneId) {
-  const lane = state.lanes.find((l) => l.id === laneId);
-  if (lane) lane.open = true;
+// Record a harmonic: the tone goes aboard, the salvage pays out, and
+// the world's discovery rewires the chart. Returns the log lines.
+export function recordHarmonic(state, site) {
+  if (!site || site.recorded) return [];
+  site.recorded = true;
+  if (!state.harmonics.includes(site.tone)) {
+    state.harmonics.push(site.tone);
+  }
+  state.salvage += HARMONIC_PAYOUT;
+  const lines = [
+    { tag: 'TONE', text: site.tone + ' recorded at ' + site.name + '. +◆' + HARMONIC_PAYOUT },
+  ];
+  applyDiscoveryEffect(state, site, lines);
+  return lines;
 }
 
-// A cache is collected by flying through it: fuel now, at the market's
-// current yield, so the same cache is worth more on a rising market.
-export function collectTouchedCaches(state, fuelValue) {
-  const ship = state.ship;
-  const value = fuelValue === undefined ? CACHE_FUEL : fuelValue;
+// Scoop up every cache the ship is touching at the given fuel yield.
+// Returns the caches collected this tick.
+export function collectTouchedCaches(state, fuelAmount) {
   const collected = [];
   for (const cache of state.caches) {
     if (cache.taken) continue;
-    const dx = ship.x - cache.x;
-    const dy = ship.y - cache.y;
-    if (dx * dx + dy * dy < (cache.radius + 14) * (cache.radius + 14)) {
+    const dist = distanceBetween(state.ship.x, state.ship.y, cache.x, cache.y);
+    if (dist <= cache.radius + CACHE_PICKUP_REACH) {
       cache.taken = true;
-      state.fuel = Math.min(100, state.fuel + value);
+      state.fuel = Math.min(100, state.fuel + fuelAmount);
       collected.push(cache);
     }
   }
   return collected;
 }
 
+export function selectedSite(state) {
+  if (!state.selectedId) return null;
+  return findSiteById(state.sites, state.selectedId);
+}
+
 export function harmonicsRemaining(state) {
   return Math.max(0, HARMONICS_TO_WIN - state.harmonics.length);
-}
-
-export function siteToneIsNamed(state, site) {
-  return site.recorded || state.allTonesNamed;
-}
-
-export function selectedSite(state) {
-  return state.selectedId ? findSiteById(state.sites, state.selectedId) : null;
 }

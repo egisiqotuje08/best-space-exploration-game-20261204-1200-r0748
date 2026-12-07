@@ -1,135 +1,189 @@
-// route-planner.js — plotting a course is a decision, so the planner shows
-// its price: a dashed course line, a fuel estimate, the echo-lane toll
-// when the cheap line is taken, and a bent waypoint when the straight
-// line crosses the charted mine belt. The Cantus Drive discount and the
-// market toll are priced in, so the number on the pill is the number
-// the tanks will feel.
+// route-planner.js — priced courses across the chart.
+//
+// Every course is priced before it is flown: 0.034 fuel per pixel of
+// open space, discounted to 0.55 of that while the course rides an
+// open echo lane the pilot can afford the toll for, and discounted
+// again by the Cantus Drive. An unpaid toll buys no discount — the
+// planner prices the broke pilot's ride at full burn, honestly. Once
+// Bellwether charts the mine belt, courses whose direct line crosses
+// the belt bend around it through a waypoint, and the bend is priced
+// into the estimate like any other leg.
 
 import { HOME_BEACON, distanceBetween, findSiteById } from './world-star-map.js';
-import { courseFuelFactor } from './upgrades.js';
 import { laneToll } from './market.js';
+import { driveFuelFactor } from './upgrades.js';
 
-// Fuel price of one pixel of honest flying: burn rate over cruise speed,
-// with headroom for accelerating out and braking in.
-const FUEL_PER_PIXEL = 0.034;
+const FUEL_PER_PX = 0.034;
+const LANE_FACTOR = 0.55;
+const LANE_REACH = 26;
+const TOLL_REACH = 30;
+const BEND_REACH = 46;
+const BEND_CLEARANCE = 56;
+const LANE_SAMPLES = 40;
 
-export function laneEndpoints(state, lane) {
-  const from = lane.fromId === 'home' ? HOME_BEACON : findSiteById(state.sites, lane.fromId);
-  const to = lane.toId === 'home' ? HOME_BEACON : findSiteById(state.sites, lane.toId);
-  return { from, to };
+// ------------------------------------------------------------- lane geometry
+
+function anchorPoint(state, anchorId) {
+  if (anchorId === 'home') return { x: HOME_BEACON.x, y: HOME_BEACON.y };
+  const site = findSiteById(state.sites, anchorId);
+  return site ? { x: site.x, y: site.y } : { x: HOME_BEACON.x, y: HOME_BEACON.y };
 }
 
-export function laneControlPoint(state, lane) {
-  const { from, to } = laneEndpoints(state, lane);
-  const midX = (from.x + to.x) / 2;
-  const midY = (from.y + to.y) / 2;
+// A lane's two anchors and its quadratic control point: the chord
+// midpoint pushed sideways by the lane's bow.
+export function laneEndpoints(state, lane) {
+  const from = anchorPoint(state, lane.fromId);
+  const to = anchorPoint(state, lane.toId);
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const len = Math.sqrt(dx * dx + dy * dy) || 1;
-  return { x: midX + (-dy / len) * lane.bend, y: midY + (dx / len) * lane.bend };
+  const perpX = -dy / len;
+  const perpY = dx / len;
+  const control = {
+    x: (from.x + to.x) / 2 + perpX * lane.bow,
+    y: (from.y + to.y) / 2 + perpY * lane.bow,
+  };
+  return { from, to, control };
 }
 
 export function pointOnLane(state, lane, t) {
-  const { from, to } = laneEndpoints(state, lane);
-  const c = laneControlPoint(state, lane);
+  const { from, to, control } = laneEndpoints(state, lane);
   const u = 1 - t;
   return {
-    x: u * u * from.x + 2 * u * t * c.x + t * t * to.x,
-    y: u * u * from.y + 2 * u * t * c.y + t * t * to.y,
+    x: u * u * from.x + 2 * u * t * control.x + t * t * to.x,
+    y: u * u * from.y + 2 * u * t * control.y + t * t * to.y,
   };
 }
 
-// Distance from a point to the nearest open echo lane, sampled along each
-// curve. The ship feels a lane within 22 px; the planner prices it too.
+// Distance to the nearest open lane current, sampled along each curve.
+// Infinity when no lane is open — the discount simply does not exist.
 export function distanceToNearestLane(state, x, y) {
   let best = Infinity;
   for (const lane of state.lanes) {
     if (!lane.open) continue;
-    for (let i = 0; i <= 24; i++) {
-      const p = pointOnLane(state, lane, i / 24);
-      const d = distanceBetween(x, y, p.x, p.y);
-      if (d < best) best = d;
+    for (let i = 0; i <= LANE_SAMPLES; i++) {
+      const point = pointOnLane(state, lane, i / LANE_SAMPLES);
+      const dist = distanceBetween(x, y, point.x, point.y);
+      if (dist < best) best = dist;
     }
   }
   return best;
 }
 
-function segmentClearOfMines(state, ax, ay, bx, by) {
-  if (!state.minesRevealed) return true;
-  for (const mine of state.mines) {
-    if (!mine.alive) continue;
-    const steps = 26;
-    for (let i = 1; i < steps; i++) {
-      const t = i / steps;
-      const px = ax + (bx - ax) * t;
-      const py = ay + (by - ay) * t;
-      if (distanceBetween(px, py, mine.x, mine.y) < 34) return false;
-    }
+// ------------------------------------------------------------------- pricing
+
+function segmentFuel(state, a, b) {
+  const len = distanceBetween(a.x, a.y, b.x, b.y);
+  if (len < 0.01) return 0;
+  const steps = Math.max(1, Math.ceil(len / 6));
+  const stepLen = len / steps;
+  const tollAffordable = state.salvage >= laneToll(state);
+  let cost = 0;
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) / steps;
+    const sampleX = a.x + (b.x - a.x) * t;
+    const sampleY = a.y + (b.y - a.y) * t;
+    const riding = tollAffordable && distanceToNearestLane(state, sampleX, sampleY) <= LANE_REACH;
+    cost += stepLen * FUEL_PER_PX * (riding ? LANE_FACTOR : 1);
   }
-  return true;
+  return cost;
 }
 
-// Plot from the ship to a target site. When the direct line crosses the
-// mine belt, insert one southern waypoint so the plotted course visibly
-// bends around the danger instead of through it.
-export function plotCourseToSite(state, target) {
-  const ship = state.ship;
-  const points = [{ x: ship.x, y: ship.y }];
-  if (!segmentClearOfMines(state, ship.x, ship.y, target.x, target.y)) {
-    const midX = (ship.x + target.x) / 2;
-    const midY = (ship.y + target.y) / 2;
-    const dx = target.x - ship.x;
-    const dy = target.y - ship.y;
-    const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    // Bend away from the belt: pick the side the mines are not on.
-    let bendSign = 1;
-    for (const mine of state.mines) {
-      if (!mine.alive) continue;
-      const cross = dx * (mine.y - ship.y) - dy * (mine.x - ship.x);
-      if (Math.abs(cross) > 1) { bendSign = cross > 0 ? -1 : 1; break; }
-    }
-    points.push({
-      x: midX + (-dy / len) * 95 * bendSign,
-      y: midY + (dx / len) * 95 * bendSign,
-      waypoint: true,
-    });
-  }
-  points.push({ x: target.x, y: target.y });
-  const priced = estimateRouteFuel(state, points);
-  return { targetId: target.id, points, fuelEstimate: priced, toll: routeToll(state, points) };
-}
-
-// The toll this course will pay: charged when a leg rides an open lane
-// and the purse can cover it. Broke pilots get no discount and no toll.
-export function routeToll(state, points) {
-  if (state.salvage < laneToll(state)) return 0;
-  for (let i = 1; i < points.length; i++) {
-    const midX = (points[i - 1].x + points[i].x) / 2;
-    const midY = (points[i - 1].y + points[i].y) / 2;
-    if (distanceToNearestLane(state, midX, midY) < 30) return laneToll(state);
-  }
-  return 0;
-}
-
+// The planner's quote for a polyline: lane discounts sampled leg by
+// leg, the drive's factor over the whole course, rounded to whole
+// fuel with a floor of one — no course is ever free.
 export function estimateRouteFuel(state, points) {
   let total = 0;
-  const tollAffordable = state.salvage >= laneToll(state);
   for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
-    const leg = distanceBetween(a.x, a.y, b.x, b.y);
-    const midX = (a.x + b.x) / 2;
-    const midY = (a.y + b.y) / 2;
-    const laneDiscount = tollAffordable && distanceToNearestLane(state, midX, midY) < 30 ? 0.55 : 1;
-    total += leg * FUEL_PER_PIXEL * laneDiscount;
+    total += segmentFuel(state, points[i - 1], points[i]);
   }
-  return Math.max(1, Math.round(total * courseFuelFactor(state)));
+  total *= driveFuelFactor(state);
+  return Math.max(1, Math.round(total));
 }
 
-export function routeLength(points) {
-  let total = 0;
-  for (let i = 1; i < points.length; i++) {
-    total += distanceBetween(points[i - 1].x, points[i - 1].y, points[i].x, points[i].y);
+// ---------------------------------------------------------------- mine bends
+
+function closestPointOnSegment(a, b, p) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 0.01) return { x: a.x, y: a.y };
+  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return { x: a.x + dx * t, y: a.y + dy * t };
+}
+
+// When the direct line crosses the charted belt, the course bends to
+// the far side of the mines: the waypoint sits beyond the belt's
+// centroid, clear of the nearest mine by the bend clearance.
+function bendAroundMines(state, a, b) {
+  if (!state.minesRevealed) return null;
+  const near = [];
+  for (const mine of state.mines) {
+    if (!mine.alive) continue;
+    const closest = closestPointOnSegment(a, b, mine);
+    if (distanceBetween(mine.x, mine.y, closest.x, closest.y) <= BEND_REACH) {
+      near.push(mine);
+    }
   }
-  return total;
+  if (!near.length) return null;
+  let cx = 0;
+  let cy = 0;
+  for (const mine of near) {
+    cx += mine.x;
+    cy += mine.y;
+  }
+  cx /= near.length;
+  cy /= near.length;
+  const foot = closestPointOnSegment(a, b, { x: cx, y: cy });
+  const offsetX = cx - foot.x;
+  const offsetY = cy - foot.y;
+  const offsetLen = Math.sqrt(offsetX * offsetX + offsetY * offsetY);
+  let normalX;
+  let normalY;
+  if (offsetLen < 0.5) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
+    normalX = -dy / len;
+    normalY = dx / len;
+    if (normalY < 0) {
+      normalX = -normalX;
+      normalY = -normalY;
+    }
+  } else {
+    normalX = offsetX / offsetLen;
+    normalY = offsetY / offsetLen;
+  }
+  const reach = offsetLen + BEND_CLEARANCE;
+  return {
+    x: foot.x + normalX * reach,
+    y: foot.y + normalY * reach,
+    waypoint: true,
+  };
+}
+
+// ------------------------------------------------------------------- courses
+
+// Plot a course from the ship to a world: direct unless the charted
+// mines bend it, priced with the toll the ride will actually charge.
+export function plotCourseToSite(state, site) {
+  const start = { x: state.ship.x, y: state.ship.y };
+  const end = { x: site.x, y: site.y };
+  const points = [start];
+  const waypoint = bendAroundMines(state, start, end);
+  if (waypoint) points.push(waypoint);
+  points.push(end);
+  const midX = (start.x + end.x) / 2;
+  const midY = (start.y + end.y) / 2;
+  const toll = state.salvage >= laneToll(state) &&
+    distanceToNearestLane(state, midX, midY) < TOLL_REACH
+    ? laneToll(state)
+    : 0;
+  return {
+    targetId: site.id,
+    points,
+    fuelEstimate: estimateRouteFuel(state, points),
+    toll,
+  };
 }

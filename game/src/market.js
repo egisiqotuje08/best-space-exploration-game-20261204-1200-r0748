@@ -1,40 +1,43 @@
-// market.js — the Choir Market: prices that move while you fly. Cache
-// yields, echo-lane tolls and the home fuel price drift on a half-minute
-// cycle, so a route priced now may be dearer — or cheaper — by arrival.
-// Every quote carries its previous value: the WAS is the decision.
+// market.js — the Choir Market.
+//
+// Three prices drift on a thirty-second cycle: what a fuel cache pays,
+// what an echo lane charges in toll, and what home fuel costs per
+// salvage diamond. Every quote carries its WAS price alongside the NOW,
+// because the movement is the decision — a cache worth detouring for at
+// +36 is a different course than the same cache at +24. The cycle is a
+// fixed four-step table, so the market's turns are learnable and the
+// screenshots price identically every run.
 
 const CYCLE_SECONDS = 30;
-const CACHE_YIELDS = [24, 30, 36, 30];
-const LANE_TOLLS = [3, 5, 7, 5];
-const FUEL_PER_SALVAGE = [4, 3, 2, 3];
 
-const TICKERS = [
-  'Choir note: cache yields rising — detours pay.',
-  'Choir note: echo tolls climb; the long way is free.',
-  'Choir note: home fuel cheap. Dock, tank up, sing on.',
-  'Choir note: salvage demand steady; contracts pay best.',
+const QUOTE_CYCLE = [
+  { cache: 24, toll: 3, fuel: 4, ticker: 'Choir note: caches pay fair; tolls are quiet.' },
+  { cache: 30, toll: 5, fuel: 3, ticker: 'Choir note: echo tolls climb; the long way is free.' },
+  { cache: 36, toll: 7, fuel: 2, ticker: 'Choir note: home fuel cheap. Dock, tank up, sing on.' },
+  { cache: 30, toll: 5, fuel: 3, ticker: 'Choir note: demand steady; contracts pay best.' },
 ];
 
 export function createMarket() {
-  return { index: 0, lastIndex: -1 };
+  return { cycleIndex: 0 };
 }
 
-function quoteAt(table, index) {
-  const i = ((index % table.length) + table.length) % table.length;
-  const prev = ((index - 1) % table.length + table.length) % table.length;
-  return { now: table[i], was: table[prev] };
+function cycleIndexAt(time) {
+  return Math.floor(time / CYCLE_SECONDS) % QUOTE_CYCLE.length;
 }
 
 export function marketQuotes(state) {
-  const index = Math.floor(state.time / CYCLE_SECONDS);
+  const index = cycleIndexAt(state.time);
+  const now = QUOTE_CYCLE[index];
+  const was = QUOTE_CYCLE[(index + QUOTE_CYCLE.length - 1) % QUOTE_CYCLE.length];
   return {
-    index,
-    cache: quoteAt(CACHE_YIELDS, index),
-    toll: quoteAt(LANE_TOLLS, index),
-    fuel: quoteAt(FUEL_PER_SALVAGE, index),
-    ticker: TICKERS[((index % TICKERS.length) + TICKERS.length) % TICKERS.length],
+    cache: { now: now.cache, was: was.cache },
+    toll: { now: now.toll, was: was.toll },
+    fuel: { now: now.fuel, was: was.fuel },
+    ticker: now.ticker,
   };
 }
+
+// The three prices the rest of the game actually spends against.
 
 export function cacheYield(state) {
   return marketQuotes(state).cache.now;
@@ -44,34 +47,29 @@ export function laneToll(state) {
   return marketQuotes(state).toll.now;
 }
 
-export function fuelPerSalvage(state) {
-  return marketQuotes(state).fuel.now;
-}
-
-// Fuel bought at the Home Beacon: 10 fuel for ceil(10 / rate) salvage.
+// Home sells fuel in 10-unit lots; the diamond cost follows the quoted
+// fuel-per-diamond rate, rounded up in the house's favour.
 export function homeFuelDeal(state) {
-  const rate = fuelPerSalvage(state);
-  return { fuel: 10, cost: Math.max(1, Math.ceil(10 / rate)), rate };
-}
-
-// Advance the market clock. Returns a log line when the cycle turns, so
-// the pilot sees the prices move in words as well as numbers.
-export function updateMarket(state) {
-  const quotes = marketQuotes(state);
-  if (quotes.index === state.market.lastIndex) return null;
-  const first = state.market.lastIndex < 0;
-  state.market.lastIndex = quotes.index;
-  state.market.index = quotes.index;
-  if (first) return null;
-  const arrow = (q) => (q.now > q.was ? 'up' : q.now < q.was ? 'down' : 'steady');
-  return {
-    tag: 'MARKET',
-    text: 'Cache +' + quotes.cache.now + ' (was +' + quotes.cache.was + ', ' + arrow(quotes.cache) + '), toll ◆' + quotes.toll.now + '.',
-  };
+  const rate = marketQuotes(state).fuel.now;
+  return { fuel: 10, cost: Math.ceil(10 / rate), rate };
 }
 
 export function arrowGlyph(quote) {
   if (quote.now > quote.was) return '▲';
   if (quote.now < quote.was) return '▼';
   return '—';
+}
+
+// Called every tick; returns a ship-log line only on the tick the
+// market turns, so the log records repricings as events, not noise.
+export function updateMarket(state) {
+  const index = cycleIndexAt(state.time);
+  if (index === state.market.cycleIndex) return null;
+  state.market.cycleIndex = index;
+  const quotes = marketQuotes(state);
+  return {
+    tag: 'MARKET',
+    text: 'Market turned: cache +' + quotes.cache.now + 'F, toll ◆' + quotes.toll.now +
+      ', fuel ' + quotes.fuel.now + 'F/◆.',
+  };
 }

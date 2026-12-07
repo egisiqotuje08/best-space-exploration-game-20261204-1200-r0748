@@ -1,89 +1,29 @@
-// world-star-map.js — the star system of The Quiet Choir: every site worth
-// reaching, the gravity wells that bend a course, and the mine belt that
-// punishes a lazy straight line. Pure data plus small lookups; no drawing.
+// world-star-map.js — the system catalogue for The Quiet Choir.
+//
+// Everything geographic lives here: the ten named worlds with their
+// tones, surfaces and hazards, the Home Beacon the survey must regain,
+// the echo lanes that reprice a route once opened, the gravity wells
+// that bend a drift, the mine belt sleeping on the Thorn line, and the
+// deterministic starfield behind it all. The rest of the game asks this
+// module where things are; it never invents a position of its own.
+//
+// The chart is 900 px wide; the console owns the remaining 380 px of
+// the 1280 px canvas. East is where the noise comes from, so the far
+// worlds (Aster Veil, Thorn, Kestrel) sit in the danger half and pay
+// for the risk.
 
+export const CANVAS_WIDTH = 1280;
+export const CANVAS_HEIGHT = 720;
 export const MAP_WIDTH = 900;
 export const MAP_HEIGHT = 720;
 export const PANEL_X = 900;
-export const CANVAS_WIDTH = 1280;
-export const CANVAS_HEIGHT = 720;
 
-export const HOME_BEACON = { x: 70, y: 360, radius: 20, dockRadius: 44 };
+export const HOME_BEACON = { x: 70, y: 360, radius: 24, dockRadius: 43 };
 
-// Each site: a place, a tone to record, survey data for the console, and a
-// discovery that changes the next decision the pilot makes. Positions are
-// map pixels, origin top-left.
-export function createSiteCatalogue() {
-  return [
-    { id: 'nacre', name: 'NACRE', kind: 'ocean', kindLabel: 'OCEAN MOON', x: 220, y: 160, radius: 27,
-      tone: 'TIDEGLASS', toneColor: '#39c2d7', gravity: '0.6g', hazard: 'Calm shallows',
-      discovery: 'Echo lane NACRE to BELLWETHER opened: half burn north.' },
-    { id: 'bellwether', name: 'BELLWETHER', kind: 'ringed', kindLabel: 'RINGED WORLD', x: 465, y: 180, radius: 46,
-      tone: 'COPPER HUM', toneColor: '#e8b36a', gravity: '1.8g', hazard: 'Mine belt east',
-      discovery: 'Mine belt charted: the direct THORN line is mined.' },
-    { id: 'quietus', name: 'QUIETUS', kind: 'barren', kindLabel: 'BARREN WORLD', x: 362, y: 308, radius: 22,
-      tone: 'THE HELD NOTE', toneColor: '#b9c8cf', gravity: '0.3g', hazard: 'None charted',
-      discovery: 'Quiet gap in the noise band, 26s. Hull patched +20.' },
-    { id: 'lumen', name: 'LUMEN', kind: 'gasgiant', kindLabel: 'GAS GIANT', x: 470, y: 390, radius: 42,
-      tone: 'BLUE LANTERN', toneColor: '#8bc7e8', gravity: '2.4g', hazard: 'Deep gravity well',
-      discovery: 'Fuel cache marked south-east of LUMEN (+30).' },
-    { id: 'cinderwake', name: 'CINDERWAKE', kind: 'volcanic', kindLabel: 'VOLCANIC WORLD', x: 340, y: 525, radius: 26,
-      tone: 'ASH CHOIR', toneColor: '#ff8a5c', gravity: '0.9g', hazard: 'Ash plumes',
-      discovery: 'Fuel cache marked north of CINDERWAKE (+30).' },
-    { id: 'morrow', name: 'MORROW', kind: 'ice', kindLabel: 'ICE MOON', x: 105, y: 610, radius: 23,
-      tone: 'LAST FROST', toneColor: '#cdeefb', gravity: '0.4g', hazard: 'Cold eddy nearby',
-      discovery: 'Cold gravity eddy charted at (200, 520): ride its bend.' },
-    { id: 'vesper', name: 'VESPER', kind: 'dark', kindLabel: 'DARK WORLD', x: 645, y: 105, radius: 26,
-      tone: 'LOW VELVET', toneColor: '#a58fd0', gravity: '1.1g', hazard: 'Dark side unmapped',
-      discovery: 'Front timetable known: sites show their swallow time.' },
-    { id: 'asterveil', name: 'ASTER VEIL', kind: 'nebula', kindLabel: 'NEBULA REMNANT', x: 790, y: 250, radius: 34,
-      tone: 'SOFT STATIC', toneColor: '#e08fd6', gravity: '0.1g', hazard: 'Static interference',
-      discovery: 'Every remaining tone is named. Choose the fifth wisely.' },
-    { id: 'thorn', name: 'THORN', kind: 'shard', kindLabel: 'SHARD WORLD', x: 690, y: 330, radius: 25,
-      tone: 'GLASS PRICK', toneColor: '#c3b2f5', gravity: '0.8g', hazard: 'Shard fields',
-      discovery: 'Echo lane THORN to LUMEN opened: the central crossing.' },
-    { id: 'kestrel', name: 'KESTREL', kind: 'crystal', kindLabel: 'CRYSTAL WORLD', x: 790, y: 560, radius: 25,
-      tone: 'SHIVER CHIME', toneColor: '#8ef0c4', gravity: '0.7g', hazard: 'Crystal glare',
-      discovery: 'Echo lane KESTREL to HOME opened: ride it back.' },
-  ];
-}
-
-// Gravity wells bend a trajectory; two are charted from launch, the cold
-// eddy near MORROW only appears once LAST FROST is recorded.
-export function createGravityWells() {
-  return [
-    { id: 'lumen-well', x: 470, y: 390, radius: 155, strength: 30, charted: true },
-    { id: 'bellwether-well', x: 465, y: 180, radius: 120, strength: 20, charted: true },
-    { id: 'morrow-eddy', x: 200, y: 520, radius: 125, strength: 17, charted: false },
-  ];
-}
-
-// Echo lanes: resonance currents between two sites. Inside one the ship
-// flies faster and burns half the fuel, so a lane rewrites the route maths.
-export function createEchoLaneDefinitions() {
-  return [
-    { id: 'lane-nacre-bellwether', fromId: 'nacre', toId: 'bellwether', openedBy: 'nacre', bend: -46 },
-    { id: 'lane-thorn-lumen', fromId: 'thorn', toId: 'lumen', openedBy: 'thorn', bend: 40 },
-    { id: 'lane-kestrel-home', fromId: 'kestrel', toId: 'home', openedBy: 'kestrel', bend: 64 },
-  ];
-}
-
-// The mine belt wakes when COPPER HUM is recorded: nine mines strung across
-// the direct BELLWETHER-to-THORN line, so the fast route stops being free.
-export function createMineBelt() {
-  const mines = [];
-  const startX = 520, startY = 205, endX = 645, endY = 305;
-  for (let i = 0; i < 9; i++) {
-    const t = i / 8;
-    mines.push({
-      id: 'mine-' + i,
-      x: startX + (endX - startX) * t + (i % 2 === 0 ? 9 : -9),
-      y: startY + (endY - startY) * t + (i % 3 === 0 ? 7 : -5),
-      radius: 11,
-      alive: true,
-    });
-  }
-  return mines;
+export function distanceBetween(x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  return Math.sqrt(dx * dx + dy * dy);
 }
 
 export function findSiteById(sites, id) {
@@ -93,26 +33,155 @@ export function findSiteById(sites, id) {
   return null;
 }
 
-export function distanceBetween(ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  return Math.sqrt(dx * dx + dy * dy);
+// ------------------------------------------------------------------ worlds
+//
+// kind picks the surface recipe in render-map.js; kindLabel is what the
+// console calls the place. toneColor is the world's own resonance
+// colour, worn by its tone ring, its label and its harmonic slot.
+
+export function createSiteCatalogue() {
+  return [
+    {
+      id: 'nacre', name: 'NACRE', x: 220, y: 160, radius: 28,
+      kind: 'ocean', kindLabel: 'OCEAN MOON',
+      tone: 'TIDEGLASS', toneColor: '#57e6e0', gravity: '0.6g',
+      hazard: 'Thin ice over deep water',
+      discovery: 'Echo lane NACRE to BELLWETHER opened: half burn north.',
+    },
+    {
+      id: 'bellwether', name: 'BELLWETHER', x: 465, y: 180, radius: 50,
+      kind: 'ringed', kindLabel: 'RINGED WORLD',
+      tone: 'COPPER HUM', toneColor: '#e8b36a', gravity: '1.1g',
+      hazard: 'Ring debris in the scan lane',
+      discovery: 'Mine belt charted on the THORN line.',
+    },
+    {
+      id: 'quietus', name: 'QUIETUS', x: 345, y: 300, radius: 26,
+      kind: 'barren', kindLabel: 'BARREN WORLD',
+      tone: 'THE HELD NOTE', toneColor: '#b9c8cf', gravity: '0.5g',
+      hazard: 'Dead calm — echoes die here',
+      discovery: 'A quiet gap opened in the noise front.',
+    },
+    {
+      id: 'lumen', name: 'LUMEN', x: 470, y: 395, radius: 48,
+      kind: 'gasgiant', kindLabel: 'GAS GIANT',
+      tone: 'BLUE LANTERN', toneColor: '#8bc7e8', gravity: '1.4g',
+      hazard: 'Gravity well pulls hard',
+      discovery: 'Fuel cache marked south-east of LUMEN.',
+    },
+    {
+      id: 'cinderwake', name: 'CINDERWAKE', x: 320, y: 545, radius: 30,
+      kind: 'volcanic', kindLabel: 'VOLCANIC WORLD',
+      tone: 'EMBER PSALM', toneColor: '#ff9a5c', gravity: '0.9g',
+      hazard: 'Lava plumes off the crust',
+      discovery: 'Fuel cache marked north of CINDERWAKE.',
+    },
+    {
+      id: 'morrow', name: 'MORROW', x: 120, y: 600, radius: 26,
+      kind: 'ice', kindLabel: 'ICE MOON',
+      tone: 'PALE REQUIEM', toneColor: '#dfe9ec', gravity: '0.4g',
+      hazard: 'Cracked ice, thin footing',
+      discovery: 'Front timetable charted for every world.',
+    },
+    {
+      id: 'vesper', name: 'VESPER', x: 642, y: 106, radius: 25,
+      kind: 'dark', kindLabel: 'DARK WORLD',
+      tone: 'VESPER BELL', toneColor: '#9a7fe8', gravity: '0.7g',
+      hazard: 'The dark side never lights',
+      discovery: 'Every tone named on the chart.',
+    },
+    {
+      id: 'asterveil', name: 'ASTER VEIL', x: 800, y: 225, radius: 30,
+      kind: 'nebula', kindLabel: 'NEBULA REMNANT',
+      tone: 'VEIL CHORUS', toneColor: '#ff8fab', gravity: '0.3g',
+      hazard: 'Nebula static eats the signal',
+      discovery: 'Echo lane ASTER VEIL to THORN opened.',
+    },
+    {
+      id: 'thorn', name: 'THORN', x: 688, y: 332, radius: 28,
+      kind: 'shard', kindLabel: 'SHARD WORLD',
+      tone: 'GLASS PRICK', toneColor: '#b18cff', gravity: '0.8g',
+      hazard: 'Shard field around the disc',
+      discovery: 'Echo lane THORN to KESTREL opened.',
+    },
+    {
+      id: 'kestrel', name: 'KESTREL', x: 790, y: 560, radius: 26,
+      kind: 'crystal', kindLabel: 'CRYSTAL WORLD',
+      tone: 'SHIVER CHIME', toneColor: '#7fe8b0', gravity: '0.7g',
+      hazard: 'Crystal glare blinds the ear',
+      discovery: 'Echo lane KESTREL to HOME opened: ride it back.',
+    },
+  ];
 }
 
-// Deterministic starfield: the same sky every launch, so screenshots and
-// playthroughs share one recognisable system.
+// ------------------------------------------------------------- gravity wells
+//
+// Two wells tug at a drifting ship: Bellwether's ring mass and Lumen's
+// gas-giant bulk. A well is charted (drawn on the chart) once its world
+// has been recorded; the pull itself never waits for the chart.
+
+export function createGravityWells() {
+  return [
+    { id: 'well-bellwether', siteId: 'bellwether', x: 465, y: 180, radius: 140, strength: 9200, charted: false },
+    { id: 'well-lumen', siteId: 'lumen', x: 470, y: 395, radius: 150, strength: 9200, charted: false },
+  ];
+}
+
+// --------------------------------------------------------------- echo lanes
+//
+// A lane is a quadratic curve between two anchor points. bow pushes the
+// control point sideways off the chord (signed, against the
+// counter-clockwise perpendicular), so each current has its own bend.
+// Lanes start closed; discoveries open them (see discoveries.js).
+
+export function createEchoLaneDefinitions() {
+  return [
+    { id: 'lane-nacre-bellwether', fromId: 'nacre', toId: 'bellwether', bow: -24 },
+    { id: 'lane-bellwether-vesper', fromId: 'bellwether', toId: 'vesper', bow: -30 },
+    { id: 'lane-asterveil-thorn', fromId: 'asterveil', toId: 'thorn', bow: 26 },
+    { id: 'lane-thorn-kestrel', fromId: 'thorn', toId: 'kestrel', bow: -38 },
+    { id: 'lane-kestrel-home', fromId: 'kestrel', toId: 'home', bow: 61 },
+  ];
+}
+
+// ---------------------------------------------------------------- mine belt
+//
+// Nine mines sleep across the direct Bellwether→Thorn line. They are
+// invisible until Bellwether's harmonic charts them; after that the
+// route planner bends courses around the belt and the hull pays for
+// touching one.
+
+export function createMineBelt() {
+  const positions = [
+    [585, 282], [612, 266], [640, 280], [663, 298], [598, 312],
+    [626, 320], [658, 318], [600, 300], [670, 318],
+  ];
+  return positions.map((position, index) => ({
+    id: 'mine-' + (index + 1),
+    x: position[0],
+    y: position[1],
+    radius: 9,
+    alive: true,
+  }));
+}
+
+// ---------------------------------------------------------------- starfield
+//
+// A seeded generator, so the sky is identical on every launch and in
+// every screenshot. warmth picks the star's tint; twinkle is its phase.
+
 export function createStarfield(count) {
-  let seed = 20261207;
+  let seed = 987654321;
   const next = () => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return seed / 2147483648;
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff;
   };
   const stars = [];
   for (let i = 0; i < count; i++) {
     stars.push({
       x: next() * MAP_WIDTH,
       y: next() * MAP_HEIGHT,
-      size: 0.7 + next() * 1.9,
+      size: 0.6 + next() * 1.3,
       twinkle: next() * Math.PI * 2,
       warmth: next(),
     });

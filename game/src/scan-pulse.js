@@ -1,90 +1,96 @@
-// scan-pulse.js — the scan that answers. A scan takes time, costs fuel,
-// and only holds while the pilot stays in range, so recording a harmonic
-// is a small act of commitment, not a button tap. The Long-Ear Array
-// stretches the range and quickens the resonance.
+// scan-pulse.js — the held contact that records a harmonic.
+//
+// A scan costs 6 fuel up front and 2.4 seconds of held contact inside
+// the scanner's reach (220 px and 1.7 s with the Long-Ear Array).
+// Drifting out of range starts a 1.6 s grace clock: get back inside
+// the ring and the contact holds; let it run out and the scan is lost
+// with the fuel already spent. The pulse phase drives the rings the
+// chart draws expanding from the ship, so the ear's work is visible.
 
 import { distanceBetween, findSiteById } from './world-star-map.js';
-import { scanRange, scanDuration } from './upgrades.js';
+import { scanDuration, scanRange } from './upgrades.js';
 
 export const SCAN = {
-  range: 170,
-  duration: 2.4,      // seconds of held contact
   fuelCost: 6,
-  graceOutOfRange: 1.6,
+  graceSeconds: 1.6,
 };
 
 export function createScanState() {
-  return { active: false, siteId: null, progress: 0, outTimer: 0, pulsePhase: 0 };
-}
-
-export function siteInScanRange(state, site) {
-  return distanceBetween(state.ship.x, state.ship.y, site.x, site.y) <= scanRange(state);
-}
-
-export function canStartScan(state, site) {
-  if (!site || site.recorded || site.swallowed) return false;
-  if (state.scan.active) return false;
-  if (state.fuel < SCAN.fuelCost) return false;
-  return siteInScanRange(state, site);
-}
-
-// Begin a scan: fuel is spent up front, so abandoning one still stings.
-export function beginHarmonicScan(state, site) {
-  if (!canStartScan(state, site)) return false;
-  state.fuel = Math.max(0, state.fuel - SCAN.fuelCost);
-  state.scan.active = true;
-  state.scan.siteId = site.id;
-  state.scan.progress = 0;
-  state.scan.outTimer = 0;
-  return true;
-}
-
-// Advance the held scan. Returns 'complete', 'lost', or null. Drifting out
-// of range pauses progress; staying out too long loses the contact.
-export function updateHarmonicScan(state, dt) {
-  const scan = state.scan;
-  scan.pulsePhase += dt;
-  if (!scan.active) return null;
-  const site = findSiteById(state.sites, scan.siteId);
-  if (!site || site.swallowed) {
-    scan.active = false;
-    return 'lost';
-  }
-  if (siteInScanRange(state, site)) {
-    scan.outTimer = 0;
-    scan.progress += dt / scanDuration(state);
-    if (scan.progress >= 1) {
-      scan.active = false;
-      scan.progress = 0;
-      return 'complete';
-    }
-  } else {
-    scan.outTimer += dt;
-    if (scan.outTimer > SCAN.graceOutOfRange) {
-      scan.active = false;
-      scan.progress = 0;
-      return 'lost';
-    }
-  }
-  return null;
+  return {
+    active: false,
+    siteId: null,
+    progress: 0,
+    pulsePhase: 0,
+    grace: 0,
+  };
 }
 
 export function scanProgressPercent(state) {
   return Math.round(state.scan.progress * 100);
 }
 
-// The nearest unscanned site inside scan range, for the HUD hint and for
-// pilots who press SPACE without plotting first.
+export function siteInScanRange(state, site) {
+  if (!site) return false;
+  return distanceBetween(state.ship.x, state.ship.y, site.x, site.y) <= scanRange(state);
+}
+
 export function nearestScannableSite(state) {
   let best = null;
   let bestDist = Infinity;
   for (const site of state.sites) {
     if (site.recorded || site.swallowed) continue;
-    const d = distanceBetween(state.ship.x, state.ship.y, site.x, site.y);
-    if (d <= scanRange(state) && d < bestDist) {
+    const dist = distanceBetween(state.ship.x, state.ship.y, site.x, site.y);
+    if (dist <= scanRange(state) && dist < bestDist) {
       best = site;
-      bestDist = d;
+      bestDist = dist;
     }
   }
   return best;
+}
+
+// Start a scan. Returns false — spending nothing — when the world is
+// out of reach, already recorded, swallowed, or the tanks cannot pay.
+export function beginHarmonicScan(state, site) {
+  if (!site || site.recorded || site.swallowed) return false;
+  if (!siteInScanRange(state, site)) return false;
+  if (state.fuel < SCAN.fuelCost) return false;
+  state.fuel -= SCAN.fuelCost;
+  state.scan.active = true;
+  state.scan.siteId = site.id;
+  state.scan.progress = 0;
+  state.scan.pulsePhase = 0;
+  state.scan.grace = SCAN.graceSeconds;
+  return true;
+}
+
+// Advance the contact one tick. Returns 'complete' when the harmonic
+// is recorded-ready, 'lost' when the grace clock runs out or the
+// world is swallowed mid-scan, and null while the ear still holds.
+export function updateHarmonicScan(state, dt) {
+  const scan = state.scan;
+  if (!scan.active) return null;
+  scan.pulsePhase += dt;
+  const site = findSiteById(state.sites, scan.siteId);
+  if (!site || site.swallowed) {
+    scan.active = false;
+    scan.progress = 0;
+    return 'lost';
+  }
+  if (siteInScanRange(state, site)) {
+    scan.progress += dt / scanDuration(state);
+    scan.grace = SCAN.graceSeconds;
+    if (scan.progress >= 1) {
+      scan.progress = 1;
+      scan.active = false;
+      return 'complete';
+    }
+    return null;
+  }
+  scan.grace -= dt;
+  if (scan.grace <= 0) {
+    scan.active = false;
+    scan.progress = 0;
+    return 'lost';
+  }
+  return null;
 }
