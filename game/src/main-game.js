@@ -90,8 +90,10 @@ export function burstParticles(state, x, y, color, count) {
   }
 }
 
-function showBanner(state, title, subtitle, color) {
-  state.banner = { title, subtitle, color, until: state.time + 3.4 };
+// Major events — a harmonic recorded, a contract paid — earn the giant
+// banner; routine answers keep the standard one.
+function showBanner(state, title, subtitle, color, major) {
+  state.banner = { title, subtitle, color, major: major === true, until: state.time + 3.4 };
 }
 
 export function selectSiteAndPlot(state, site) {
@@ -125,9 +127,9 @@ function finishScan(state, sound) {
   state.discoveryPulse = { x: site.x, y: site.y, radius: site.radius, color: site.toneColor, until: state.time + 1.8 };
   playHarmonicChord(sound);
   if (state.harmonics.length >= HARMONICS_TO_WIN) {
-    showBanner(state, site.tone + ' RECORDED', 'Five harmonics aboard — dock at the Home Beacon.', site.toneColor);
+    showBanner(state, site.tone + ' RECORDED', 'Five harmonics aboard — dock at the Home Beacon.', site.toneColor, true);
   } else {
-    showBanner(state, site.tone + ' RECORDED', site.discovery, site.toneColor);
+    showBanner(state, site.tone + ' RECORDED', site.discovery, site.toneColor, true);
   }
   state.route = plotCourseToSite(state, site);
 }
@@ -170,7 +172,7 @@ function handleContractEvents(state, sound) {
   for (const event of updateContracts(state)) {
     if (event.type === 'complete') {
       pushLog(state, 'CONTRACT', 'Done: ' + event.title + ' (' + contractRewardText(event.contract) + ').');
-      showBanner(state, 'CONTRACT COMPLETE', event.title + ' — ' + contractRewardText(event.contract) + ' paid.', '#f4c56a');
+      showBanner(state, 'CONTRACT COMPLETE', event.title + ' — ' + contractRewardText(event.contract) + ' paid.', '#f4c56a', true);
       playCachePickup(sound);
     } else {
       pushLog(state, 'WARN', 'Contract expired: ' + event.title + '.');

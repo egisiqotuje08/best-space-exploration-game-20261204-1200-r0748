@@ -111,9 +111,11 @@ export function stageCoverScene(state) {
   state.laneProximity = 0;
   // The drift trail lies along the lane curve itself: a long comet
   // tail on the current the ship is riding, starting clear of NACRE.
+  // Thirty-four points: the live trail keeps the last 2.9 seconds of
+  // flight, and this is that flight, seeded whole.
   state.trail = [];
-  for (let i = 0; i < 24; i++) {
-    state.trail.push(pointOnLane(state, lane, 0.16 + (0.55 * i) / 23));
+  for (let i = 0; i < 34; i++) {
+    state.trail.push(pointOnLane(state, lane, 0.02 + (0.69 * i) / 33));
   }
   selectAndPlot(state, 'bellwether');
   if (state.route.fuelEstimate > 0) {
@@ -162,8 +164,9 @@ export function stageDiscoveryScene(state) {
   stageBurst(state, bellwether.x, bellwether.y, bellwether.toneColor);
   state.banner = {
     title: 'COPPER HUM RECORDED',
-    subtitle: 'Mine belt charted — contract paid ◆18 +15 hull.',
+    subtitle: 'THORN ROUTE BENDS AROUND MINES · 12→11 FUEL',
     color: bellwether.toneColor,
+    major: true,
     until: state.time + 10,
   };
   state.log = [
@@ -172,7 +175,7 @@ export function stageDiscoveryScene(state) {
     { tag: 'CHART', text: 'Mine belt charted on the THORN line.', at: 95 },
     { tag: 'CONTRACT', text: 'Done: COPPER HUM race (◆18 +15H).', at: 95 },
     { tag: 'CONTRACT', text: 'Done: Chart 3 worlds (◆22 +10F).', at: 96 },
-    { tag: 'WARN', text: 'THORN course bends: 12 to 10, drive pays.', at: 96 },
+    { tag: 'WARN', text: 'THORN course bends: 12 to 11, drive pays.', at: 96 },
   ];
 }
 
@@ -218,8 +221,8 @@ export function stageLaneScene(state) {
   );
   state.laneProximity = 0;
   state.trail = [];
-  for (let i = 0; i < 24; i++) {
-    state.trail.push(pointOnLane(state, lane, 0.06 + (0.56 * i) / 23));
+  for (let i = 0; i < 34; i++) {
+    state.trail.push(pointOnLane(state, lane, 0.02 + (0.6 * i) / 33));
   }
   state.selectedId = null;
   const lanePoints = [];
@@ -235,8 +238,9 @@ export function stageLaneScene(state) {
   stageBurst(state, kestrel.x, kestrel.y, kestrel.toneColor);
   state.banner = {
     title: 'UPGRADE FITTED',
-    subtitle: 'Long-Ear Array — scan range 220, faster resonance.',
+    subtitle: 'LONG-EAR ARRAY · SCAN 170→220 · HOLD 2.4→1.7S',
     color: '#75e0bb',
+    major: true,
     until: state.time + 10,
   };
   state.log = [
@@ -249,24 +253,24 @@ export function stageLaneScene(state) {
 }
 
 function stageBurst(state, x, y, color) {
-  // A landing you can see: thirty tone sparks in three shells, big
-  // enough to read when the sheet shrinks the frame.
-  for (let i = 0; i < 30; i++) {
-    const angle = (i / 30) * Math.PI * 2 + 0.4;
-    const dist = 36 + (i % 3) * 26 + (i % 5) * 6;
+  // A landing you can see: sixty-four tone sparks in four shells out
+  // to 168px, big enough to read when the sheet shrinks the frame.
+  for (let i = 0; i < 44; i++) {
+    const angle = (i / 44) * Math.PI * 2 + 0.4;
+    const dist = 36 + (i % 4) * 26 + (i % 5) * 6;
     state.particles.push({
       x: x + Math.cos(angle) * dist,
       y: y + Math.sin(angle) * dist,
       vx: 0, vy: 0, life: 1.1, maxLife: 1.1, size: 2.8 + (i % 3) * 0.9, color,
     });
   }
-  for (let i = 0; i < 10; i++) {
-    const angle = (i / 10) * Math.PI * 2 + 0.9;
-    const dist = 96 + (i % 3) * 18;
+  for (let i = 0; i < 20; i++) {
+    const angle = (i / 20) * Math.PI * 2 + 0.9;
+    const dist = 132 + (i % 3) * 18;
     state.particles.push({
       x: x + Math.cos(angle) * dist,
       y: y + Math.sin(angle) * dist,
-      vx: 0, vy: 0, life: 0.8, maxLife: 0.8, size: 2.2, color,
+      vx: 0, vy: 0, life: 0.8, maxLife: 0.8, size: 2.4, color,
     });
   }
 }
@@ -346,9 +350,10 @@ export function stageReturnScene(state) {
     fuelEstimate: 3,
   };
   state.banner = {
-    title: '5 HARMONICS RECORDED',
-    subtitle: 'Dock at the Home Beacon before the noise arrives.',
-    color: '#75e0bb',
+    title: 'FUEL 9 — DOCK NOW',
+    subtitle: '5 HARMONICS ABOARD · FRONT 01:17 BEHIND YOU',
+    color: '#ff6b72',
+    major: true,
     until: state.time + 10,
   };
   state.log = [
