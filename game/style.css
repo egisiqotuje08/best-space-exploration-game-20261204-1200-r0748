@@ -1,0 +1,47 @@
+/* The Quiet Choir — page shell. The game draws everything on one canvas;
+   this sheet only centres it on a deep-space backdrop. */
+
+:root {
+  --deep-space: #04090f;
+  --panel-edge: #1d3a4a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--deep-space);
+  color: #e9f2f3;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+#stage {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+}
+
+#game-canvas {
+  width: min(1280px, 100%);
+  height: auto;
+  border: 2px solid var(--panel-edge);
+  border-radius: 10px;
+  box-shadow: 0 0 42px rgba(101, 230, 224, 0.14), 0 18px 50px rgba(0, 0, 0, 0.65);
+  background: #07111f;
+  cursor: crosshair;
+}
+
+#fallback-note {
+  margin: 0;
+  font-size: 13px;
+  color: #5f7d8c;
+  letter-spacing: 0.04em;
+}
