@@ -6,7 +6,8 @@ import { drawMapBackdrop, drawGravityWells } from './render-backdrop.js';
 import { drawWorlds } from './render-worlds.js';
 import { drawEchoLanes, drawLaneLabels, drawPlottedCourse } from './render-lanes.js';
 import { drawMineBelt, drawFuelCaches, drawHomeBeacon, drawDissonanceFront, drawContractMarkers, drawDiscoveryPulse, drawDiscoveryBanner } from './render-chart.js';
-import { drawScanEffects, drawSurveyShip, drawShipTrail, drawParticles } from './render-ship.js';
+import { drawSurveyShip, drawShipTrail, drawParticles } from './render-ship.js';
+import { drawScanEffects } from './render-scan.js';
 
 export { PALETTE } from './render-palette.js';
 export { drawPillLabel, drawMapLabel } from './render-labels.js';

@@ -1,6 +1,6 @@
 // hud-board.js — the console's lower half: the contract board pulling
-// the route off the greedy line, the Choirworks fittings, and the ship
-// log where every find lands in words.
+// the route off the greedy line, the Choirworks fittings, the two-line
+// ship log, and the quiet controls footer.
 
 import { PALETTE } from './render-palette.js';
 import { PANEL, contractRowRect, upgradeCellRect, panelText, sectionHeader } from './hud-shared.js';
@@ -12,7 +12,7 @@ import { UPGRADE_DEFS } from './upgrades.js';
 // greedy line would not. Two lines per card — the offer and its reward,
 // then progress against its deadline. Click a card to plot its course.
 export function drawContractBoard(ctx, state) {
-  sectionHeader(ctx, 'CONTRACTS', 442, state.contracts.done + ' DONE', PALETTE.good);
+  sectionHeader(ctx, 'CONTRACTS', 426, state.contracts.done + ' DONE', PALETTE.good);
   state.contracts.slots.forEach((contract, i) => {
     const rect = contractRowRect(i);
     const done = contract.status === 'done';
@@ -24,21 +24,21 @@ export function drawContractBoard(ctx, state) {
     ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
     drawContractGlyph(ctx, rect.x + 11, rect.y + rect.h / 2, done, failed);
     const titleColor = done ? PALETTE.good : failed ? PALETTE.danger : PALETTE.ink;
-    panelText(ctx, contractTitle(state, contract), rect.x + 24, rect.y + 12, 13.5, titleColor, 'left', true);
-    panelText(ctx, contractRewardText(contract), rect.x + rect.w - 8, rect.y + 12, 14.5, PALETTE.route, 'right', true);
+    panelText(ctx, contractTitle(state, contract), rect.x + 24, rect.y + 11, 13.5, titleColor, 'left', true);
+    panelText(ctx, contractRewardText(contract), rect.x + rect.w - 8, rect.y + 11, 14.5, PALETTE.route, 'right', true);
     const progress = contractProgress(state, contract);
     const sub = done ? 'complete — reward paid'
       : failed ? 'expired'
       : contract.kind === 'chart' ? progress.now + '/' + progress.goal + ' charted · ' + contractDeadlineText(state, contract)
       : contract.kind === 'deliver' ? progress.label + ' · ' + contractDeadlineText(state, contract)
       : contractDeadlineText(state, contract);
-    panelText(ctx, sub, rect.x + 24, rect.y + 26, 11, PALETTE.muted, 'left', false);
+    panelText(ctx, sub, rect.x + 24, rect.y + 25, 11, PALETTE.muted, 'left', false);
     if (contract.kind === 'chart' && !done && !failed) {
       const barW = 54;
       ctx.fillStyle = '#0a1622';
-      ctx.fillRect(rect.x + rect.w - barW - 8, rect.y + 24, barW, 4);
+      ctx.fillRect(rect.x + rect.w - barW - 8, rect.y + 23, barW, 4);
       ctx.fillStyle = PALETTE.route;
-      ctx.fillRect(rect.x + rect.w - barW - 8, rect.y + 24, (barW * Math.min(progress.goal, progress.now)) / progress.goal, 4);
+      ctx.fillRect(rect.x + rect.w - barW - 8, rect.y + 23, (barW * Math.min(progress.goal, progress.now)) / progress.goal, 4);
     }
   });
 }
@@ -76,7 +76,7 @@ function drawContractGlyph(ctx, cx, cy, done, failed) {
 
 // The Choirworks: four fittings for salvage. Click a cell to fit it.
 export function drawChoirworks(ctx, state) {
-  sectionHeader(ctx, 'CHOIRWORKS · UPGRADES', 586, '◆ ' + state.salvage, PALETTE.route);
+  sectionHeader(ctx, 'CHOIRWORKS · UPGRADES', 568, '◆ ' + state.salvage, PALETTE.route);
   UPGRADE_DEFS.forEach((def, i) => {
     const rect = upgradeCellRect(i);
     const fitted = state.upgrades[def.id];
@@ -149,14 +149,14 @@ const LOG_TAG_COLORS = {
 };
 
 export function drawShipLog(ctx, state) {
-  const y = 668;
+  const y = 652;
   panelText(ctx, 'SHIP LOG', PANEL.x, y, 13.5, PALETTE.ink, 'left', true);
-  panelText(ctx, 'WASD · SPACE · CLICK · TAB', PANEL.x + PANEL.width, y, 10, PALETTE.muted, 'right', false);
+  panelText(ctx, 'NEWEST FINDS', PANEL.x + PANEL.width, y, 10, PALETTE.muted, 'right', false);
   ctx.fillStyle = PANEL.edge;
   ctx.fillRect(PANEL.x, y + 9, PANEL.width, 1.4);
-  const entries = state.log.slice(-3).reverse();
+  const entries = state.log.slice(-2).reverse();
   entries.forEach((entry, i) => {
-    const ly = y + 19 + i * 12.5;
+    const ly = y + 20 + i * 13.5;
     panelText(ctx, entry.tag, PANEL.x, ly, 11, LOG_TAG_COLORS[entry.tag] || PALETTE.muted, 'left', true);
     panelText(ctx, fitLogText(ctx, entry.text), PANEL.x + 64, ly, 12, PALETTE.ink, 'left', false);
     panelText(ctx, formatClock(entry.at || 0), PANEL.x + PANEL.width, ly, 10.5, PALETTE.muted, 'right', false);
@@ -180,3 +180,9 @@ function fitLogText(ctx, text) {
 }
 
 // ---- Full-screen states -------------------------------------------------
+
+// The console's foot: one quiet line of controls, so the panel ends
+// with air instead of another card.
+export function drawConsoleFooter(ctx) {
+  panelText(ctx, 'WASD THRUST · SPACE SCAN · CLICK PLOT · TAB NEXT · R RESTART', PANEL.x + PANEL.width / 2, 704, 10.5, PALETTE.muted, 'center', false);
+}

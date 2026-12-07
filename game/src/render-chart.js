@@ -48,7 +48,7 @@ export function drawFuelCaches(ctx, state) {
     ctx.fillRect(cache.x - 4, cache.y - 15, 8, 4);
     const quotes = marketQuotes(state);
     const bonus = cacheBonus(state);
-    drawPillLabel(ctx, 'CACHE +' + (quotes.cache.now + bonus) + ' (WAS +' + (quotes.cache.was + bonus) + ')', cache.x, cache.y - 38, 12, PALETTE.good, 0.62);
+    drawPillLabel(ctx, 'CACHE +' + (quotes.cache.now + bonus) + ' (WAS +' + (quotes.cache.was + bonus) + ')', cache.x, cache.y - 32, 12, PALETTE.good, 0.62);
   }
 }
 
@@ -154,8 +154,11 @@ export function drawContractMarkers(ctx, state) {
       ctx.stroke();
       // The pill rides beside the diamond, on the side away from the
       // planet's name: west for eastern targets, east for western ones.
-      const pillX = target.x > 450 ? cx - 54 : cx + 54;
-      drawPillLabel(ctx, 'DELIVER', pillX, cy, 11, PALETTE.route, 0.55);
+      // At the chart's west edge the east berth would sit on the name,
+      // so the pill drops south-east onto the disc's edge instead.
+      const pillX = target.x > 450 ? cx - 54 : target.x < 200 ? cx + 62 : cx + 54;
+      const pillY = target.x < 200 ? cy + 34 : cy;
+      drawPillLabel(ctx, 'DELIVER', pillX, pillY, 11, PALETTE.route, 0.55);
     } else if (contract.kind === 'race' && !target.recorded && !target.swallowed) {
       const pulse = 1 + 0.08 * Math.sin(state.time * 4);
       ctx.strokeStyle = 'rgba(255, 107, 114, 0.75)';

@@ -83,8 +83,8 @@ export function drawLaneLabels(ctx, state) {
     // ridden lane tags beside the ship's stretch of current, an idle
     // lane tags along its length wherever the chart is quiet.
     const candidates = riding
-      ? [[shipT + 0.10, 56], [shipT + 0.16, 60], [shipT + 0.04, 68], [shipT + 0.02, 48], [shipT + 0.08, 48], [shipT - 0.04, 48], [shipT + 0.02, 60], [shipT + 0.12, 74]]
-      : [[0.42, 52], [0.55, 52], [0.64, 52], [0.72, 52], [0.78, 52], [0.42, 64], [0.55, 64], [0.34, 52]];
+      ? [[shipT + 0.10, 56], [shipT + 0.16, 66], [shipT + 0.04, 68], [shipT + 0.02, 48], [shipT + 0.08, 48], [shipT - 0.04, 48], [shipT + 0.02, 60], [shipT + 0.12, 74]]
+      : [[0.42, 52], [0.55, 52], [0.64, 52], [0.72, 52], [0.78, 52], [0.80, 54], [0.86, 58], [0.42, 64], [0.55, 64], [0.34, 52]];
     let placed = null;
     for (const [t, offset] of candidates) {
       const anchor = pointOnLane(state, lane, Math.max(0.05, Math.min(0.95, t)));
@@ -119,17 +119,21 @@ export function drawLaneLabels(ctx, state) {
 // over a world's name, tone line, cache tag, or the beacon's labels.
 
 // A lane pill may sit on a disc's edge (chart annotations do), but never
-// over a world's name, tone line, cache tag, or the beacon's labels.
+// over a world's name, tone line, cache tag, the beacon's labels, or
+// the ship's hull ellipse (wings and plume included).
 function lanePillClear(state, cx, cy, w, h) {
+  const shipDx = (cx - state.ship.x) / 86;
+  const shipDy = (cy - state.ship.y) / 64;
+  if (shipDx * shipDx + shipDy * shipDy < 1) return false;
   const rect = { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
   const hits = (x0, y0, x1, y1) => rect.x0 < x1 && rect.x1 > x0 && rect.y0 < y1 && rect.y1 > y0;
   for (const site of state.sites) {
     if (hits(site.x - 76, site.y - site.radius - 36, site.x + 76, site.y - site.radius - 6)) return false;
-    if (hits(site.x - 76, site.y + site.radius + 4, site.x + 76, site.y + site.radius + 34)) return false;
+    if (hits(site.x - 58, site.y + site.radius + 4, site.x + 58, site.y + site.radius + 34)) return false;
     if (Math.hypot(cx - site.x, cy - site.y) < site.radius + 10) return false;
   }
   for (const cache of state.caches) {
-    if (!cache.taken && hits(cache.x - 95, cache.y - 51, cache.x + 95, cache.y - 25)) return false;
+    if (!cache.taken && hits(cache.x - 95, cache.y - 48, cache.x + 95, cache.y - 20)) return false;
   }
   if (hits(0, 292, 145, 312)) return false;
   if (hits(10, 416, 130, 436)) return false;

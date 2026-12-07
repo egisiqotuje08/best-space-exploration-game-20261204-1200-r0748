@@ -1,96 +1,41 @@
-// render-ship.js — the survey ship and its contact with a world: scan
-// pulse rings answering ship-to-site, the moth hull, its drift trail,
-// and burst particles.
+// render-ship.js — the survey ship and its contact with a world: sonar
+// scan rings answering ship-to-site in the tone's own colour, the moth
+// hull, its drift trail, and burst particles.
 
+import { HOME_BEACON } from './world-star-map.js';
 import { PALETTE } from './render-palette.js';
 import { drawMapLabel } from './render-labels.js';
-import { scanRange } from './upgrades.js';
 
-export function drawScanEffects(ctx, state) {
-  const ship = state.ship;
-  if (!state.scan.active) {
-    // Standing scan-range ring: shows reach before the pilot commits.
-    // While a scan runs the pulse rings below replace it, so the focal
-    // pair is never crossed by a big idle circle.
-    ctx.strokeStyle = 'rgba(101, 230, 224, 0.2)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([5, 8]);
-    ctx.beginPath();
-    ctx.arc(ship.x, ship.y, scanRange(state), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    return;
-  }
-  const site = state.sites.find((s) => s.id === state.scan.siteId);
-  if (!site) return;
-  // The scan answers out loud: concentric pulse waves expand from the
-  // ship itself, so the act of scanning is visible in a still frame.
-  // Radii stay inside the focal pair so rings never cross the site name.
-  for (let r = 0; r < 3; r++) {
-    const phase = (state.scan.pulsePhase + r / 3) % 1;
-    const radius = 18 + phase * 66;
-    ctx.strokeStyle = 'rgba(101, 230, 224, ' + (0.62 - phase * 0.5) + ')';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(ship.x, ship.y, radius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  // Rings travelling ship -> site: the contact visibly answering back.
-  for (let r = 0; r < 3; r++) {
-    const phase = (state.scan.pulsePhase * 0.9 + r / 3) % 1;
-    const radius = 12 + phase * (site.radius + 8);
-    ctx.strokeStyle = 'rgba(101, 230, 224, ' + (0.85 - phase * 0.55) + ')';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(site.x, site.y, radius, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(101,230,224,0.5)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(ship.x, ship.y);
-  ctx.lineTo(site.x, site.y);
-  ctx.stroke();
-  // Progress arc around the site; the percent stacks east of the disc,
-  // clear of the banner above, the ship on the western limb, and the
-  // neighbouring world's sublabel.
-  ctx.strokeStyle = PALETTE.scan;
-  ctx.lineWidth = 4.5;
-  ctx.beginPath();
-  ctx.arc(site.x, site.y, site.radius + 15, -Math.PI / 2, -Math.PI / 2 + state.scan.progress * Math.PI * 2);
-  ctx.stroke();
-  drawMapLabel(ctx, Math.round(state.scan.progress * 100) + '%', site.x + site.radius + 64, site.y - 32, 26, PALETTE.scan, 'center', 1);
-  drawMapLabel(ctx, 'SCANNING', site.x + site.radius + 64, site.y - 9, 12, PALETTE.scan, 'center', 0.9);
-}
-
-// The moth survey ship at 4.4x: long tuning-fork prongs with lit tips,
-// translucent wing fins, a cyan core eye — a silhouette no rival dart
-// shares. Halo, streaks and plumes make speed and thrust read still.
 export function drawSurveyShip(ctx, state) {
   const ship = state.ship;
-  const speed = Math.hypot(ship.vx, ship.vy);
+  const speed = Math.sqrt(ship.vx * ship.vx + ship.vy * ship.vy);
   const ridingLane = state.laneProximity < 26;
-  const glow = ctx.createRadialGradient(ship.x, ship.y, 2, ship.x, ship.y, 95);
-  glow.addColorStop(0, 'rgba(101, 230, 224, 0.42)');
-  glow.addColorStop(0.48, 'rgba(101, 230, 224, 0.16)');
-  glow.addColorStop(1, 'rgba(101, 230, 224, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(ship.x - 95, ship.y - 95, 190, 190);
+  // Speed streaks: air rushing past the hull. Longer and brighter inside
+  // an echo lane, where the current itself is carrying the ship.
   if (speed > 36) {
     const ux = ship.vx / speed;
     const uy = ship.vy / speed;
     const px = -uy;
     const py = ux;
-    const stretch = Math.min(1.7, speed / 110) * (ridingLane ? 1.25 : 1);
-    const streaks = [
-      { off: -30, len: 40, alpha: 0.34 },
-      { off: -17, len: 62, alpha: 0.55 },
-      { off: 17, len: 56, alpha: 0.5 },
-      { off: 30, len: 36, alpha: 0.3 },
-    ];
+    const stretch = Math.min(1.45, speed / 135) * (ridingLane ? 1.18 : 1);
+    const streaks = ridingLane
+      ? [
+          { off: -38, len: 42, alpha: 0.4 },
+          { off: -24, len: 64, alpha: 0.62 },
+          { off: -11, len: 50, alpha: 0.5 },
+          { off: 11, len: 54, alpha: 0.55 },
+          { off: 24, len: 66, alpha: 0.6 },
+          { off: 38, len: 38, alpha: 0.38 },
+        ]
+      : [
+          { off: -30, len: 38, alpha: 0.36 },
+          { off: -17, len: 56, alpha: 0.58 },
+          { off: 17, len: 52, alpha: 0.52 },
+          { off: 30, len: 34, alpha: 0.32 },
+        ];
     for (const streak of streaks) {
-      const headX = ship.x - ux * 30 + px * streak.off;
-      const headY = ship.y - uy * 30 + py * streak.off;
+      const headX = ship.x - ux * 26 + px * streak.off;
+      const headY = ship.y - uy * 26 + py * streak.off;
       ctx.strokeStyle = 'rgba(207, 232, 255, ' + streak.alpha + ')';
       ctx.lineWidth = 2.3;
       ctx.beginPath();
@@ -98,124 +43,160 @@ export function drawSurveyShip(ctx, state) {
       ctx.lineTo(headX - ux * streak.len * stretch, headY - uy * streak.len * stretch);
       ctx.stroke();
     }
+    // Velocity tick: drift you can see, trailing opposite the motion.
     ctx.strokeStyle = 'rgba(233, 242, 243, 0.65)';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(ship.x - ux * 22, ship.y - uy * 22);
-    ctx.lineTo(ship.x - ux * (22 + speed * 0.3), ship.y - uy * (22 + speed * 0.3));
+    ctx.moveTo(ship.x - ux * 20, ship.y - uy * 20);
+    ctx.lineTo(ship.x - ux * (20 + speed * 0.3), ship.y - uy * (20 + speed * 0.3));
     ctx.stroke();
   }
+  // A strong cyan halo makes the ship the first thing the eye lands on.
+  const glow = ctx.createRadialGradient(ship.x, ship.y, 2, ship.x, ship.y, 95);
+  glow.addColorStop(0, 'rgba(101, 230, 224, 0.4)');
+  glow.addColorStop(0.48, 'rgba(101, 230, 224, 0.16)');
+  glow.addColorStop(1, 'rgba(101, 230, 224, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(ship.x - 95, ship.y - 95, 190, 190);
   ctx.save();
   ctx.translate(ship.x, ship.y);
   ctx.rotate(ship.angle);
-  ctx.scale(4.4, 4.4);
+  ctx.scale(3.9, 3.9);
+  // Boost plume while thrusting: three nested flames off the wing roots,
+  // capped so the fire reads as thrust without crossing the worlds and
+  // labels behind the ship. Lane-riding stretches it a little further.
   if (ship.thrusting) {
-    const flicker = 2 + Math.sin(state.time * 34) * 0.9 + (ridingLane ? 1.4 : 0);
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = 'rgba(255, 120, 70, 0.55)';
+    const flicker = 2.6 + Math.sin(state.time * 34) * 1.1;
+    const boost = ridingLane ? 2.2 : 0;
+    ctx.fillStyle = 'rgba(255, 120, 70, 0.5)';
+    for (const offsetY of [-7, 7]) {
       ctx.beginPath();
-      ctx.moveTo(-9, side * 3.25 - 1.7);
-      ctx.lineTo(-9 - 9 - flicker, side * 3.25);
-      ctx.lineTo(-9, side * 3.25 + 1.7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = PALETTE.plume;
-      ctx.beginPath();
-      ctx.moveTo(-9, side * 3.25 - 1.1);
-      ctx.lineTo(-9 - 5.5 - flicker, side * 3.25);
-      ctx.lineTo(-9, side * 3.25 + 1.1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#fff3d6';
-      ctx.beginPath();
-      ctx.moveTo(-9, side * 3.25 - 0.55);
-      ctx.lineTo(-9 - 2.5 - flicker * 0.5, side * 3.25);
-      ctx.lineTo(-9, side * 3.25 + 0.55);
+      ctx.moveTo(-12, offsetY - 4.4);
+      ctx.lineTo(-12 - 13 - flicker - boost, offsetY);
+      ctx.lineTo(-12, offsetY + 4.4);
       ctx.closePath();
       ctx.fill();
     }
+    ctx.fillStyle = PALETTE.plume;
+    for (const offsetY of [-7, 7]) {
+      ctx.beginPath();
+      ctx.moveTo(-12, offsetY - 3);
+      ctx.lineTo(-12 - 9 - flicker - boost, offsetY);
+      ctx.lineTo(-12, offsetY + 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fff3d6';
+    for (const offsetY of [-7, 7]) {
+      ctx.beginPath();
+      ctx.moveTo(-12, offsetY - 1.6);
+      ctx.lineTo(-12 - 5 - flicker * 0.6, offsetY);
+      ctx.lineTo(-12, offsetY + 1.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const engineGlow = ctx.createRadialGradient(-12, 0, 0.5, -12, 0, 8);
+    engineGlow.addColorStop(0, 'rgba(255, 227, 179, 0.95)');
+    engineGlow.addColorStop(1, 'rgba(255, 184, 107, 0)');
+    ctx.fillStyle = engineGlow;
+    ctx.fillRect(-20, -8, 16, 16);
     ctx.fillStyle = '#ffe3b3';
     ctx.beginPath();
-    ctx.arc(-9, 0, 0.85, 0, Math.PI * 2);
+    ctx.arc(-12, 0, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Moth wing fins: swept back, translucent, veined.
-  ctx.fillStyle = 'rgba(101, 230, 224, 0.16)';
-  ctx.strokeStyle = 'rgba(101, 230, 224, 0.75)';
-  ctx.lineWidth = 0.5;
+  // MOTH: a tuning-fork moth. Two fork prongs lead, swept wings with a
+  // notched trailing edge spread behind them, amber outer panels over a
+  // bronze inner wedge, antennae feeling ahead of the cyan core — a
+  // silhouette no other survey ship in the field shares.
   for (const side of [-1, 1]) {
+    // Wing: broad swept delta, notched at the trailing tip.
+    ctx.fillStyle = '#f0a04b';
+    ctx.strokeStyle = '#8a5a24';
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(-6, side * 2.5);
-    ctx.lineTo(-9, side * 8.5);
-    ctx.lineTo(-1, side * 6.1);
-    ctx.lineTo(5, side * 2.5);
+    ctx.moveTo(-13, side * 2.4);
+    ctx.lineTo(6, side * 13.5);
+    ctx.lineTo(10.5, side * 12.2);
+    ctx.lineTo(2, side * 6.2);
+    ctx.lineTo(-4, side * 8.6);
+    ctx.lineTo(-7.5, side * 4.6);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(210, 250, 240, 0.65)';
-    ctx.lineWidth = 0.35;
+    // Bronze inner wedge.
+    ctx.fillStyle = '#b5762f';
     ctx.beginPath();
-    ctx.moveTo(-7, side * 6.8);
-    ctx.lineTo(1, side * 3.8);
+    ctx.moveTo(-12, side * 2.6);
+    ctx.lineTo(0, side * 7.4);
+    ctx.lineTo(-5.5, side * 4.4);
+    ctx.closePath();
+    ctx.fill();
+    // Fork prong: the tuning fork still leads.
+    ctx.fillStyle = PALETTE.shipBody;
+    ctx.strokeStyle = '#7fb8c9';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-4, side * 2);
+    ctx.lineTo(15, side * 7.6);
+    ctx.lineTo(18.5, side * 5.4);
+    ctx.lineTo(0, side * 1.6);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(101, 230, 224, 0.75)';
-    ctx.lineWidth = 0.5;
+    // Wing-tip light.
+    ctx.fillStyle = '#eafffb';
+    ctx.beginPath();
+    ctx.arc(8.6, side * 12.4, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#5a3d16';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
   }
-  // Forked hull: twin prongs forward, notch between them.
-  ctx.fillStyle = 'rgba(238, 250, 246, 0.97)';
-  ctx.strokeStyle = 'rgba(101, 230, 224, 0.9)';
-  ctx.lineWidth = 0.55;
+  // Spine and core.
+  ctx.fillStyle = PALETTE.shipBody;
+  ctx.strokeStyle = '#7fb8c9';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.moveTo(-8, 0);
-  ctx.lineTo(-4, -1.8);
-  ctx.lineTo(4, -2.7);
-  ctx.lineTo(7, -4.8);
-  ctx.lineTo(11, -4.9);
-  ctx.lineTo(8, -2.1);
-  ctx.lineTo(5, 0);
-  ctx.lineTo(8, 2.1);
-  ctx.lineTo(11, 4.9);
-  ctx.lineTo(7, 4.8);
-  ctx.lineTo(4, 2.7);
-  ctx.lineTo(-4, 1.8);
+  ctx.moveTo(-13.5, -4.4);
+  ctx.lineTo(8, -2.4);
+  ctx.lineTo(13.5, 0);
+  ctx.lineTo(8, 2.4);
+  ctx.lineTo(-13.5, 4.4);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Prong spines with lit tips, twin engine pods astern.
-  ctx.strokeStyle = PALETTE.scan;
-  ctx.lineWidth = 0.6;
+  // Antennae: two feelers tasting the resonance ahead.
+  ctx.strokeStyle = '#cfe8ff';
+  ctx.lineWidth = 1.1;
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(1, side * 1.7);
-    ctx.lineTo(7, side * 5.1);
-    ctx.lineTo(11.5, side * 5.1);
+    ctx.moveTo(9, side * 1.4);
+    ctx.quadraticCurveTo(15, side * 3.4, 19, side * 6.8);
     ctx.stroke();
-    ctx.fillStyle = PALETTE.scan;
+    ctx.fillStyle = PALETTE.shipCore;
     ctx.beginPath();
-    ctx.arc(11.5, side * 5.1, 0.75, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(101, 230, 224, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(-7, side * 3.25, 2.5, 1.8, 0, 0, Math.PI * 2);
+    ctx.arc(19, side * 6.8, 1.2, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.strokeStyle = 'rgba(101, 230, 224, 0.85)';
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(-8, 0);
-  ctx.lineTo(8, 0);
-  ctx.stroke();
-  // Core eye.
+  const coreGlow = ctx.createRadialGradient(1, 0, 0.5, 1, 0, 7);
+  coreGlow.addColorStop(0, 'rgba(160, 255, 245, 0.9)');
+  coreGlow.addColorStop(1, 'rgba(101, 230, 224, 0)');
+  ctx.fillStyle = coreGlow;
+  ctx.fillRect(-6, -7, 14, 14);
   ctx.fillStyle = PALETTE.shipCore;
   ctx.beginPath();
-  ctx.arc(1, 0, 2.15, 0, Math.PI * 2);
+  ctx.arc(1, 0, 3.9, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#eafffb';
   ctx.beginPath();
-  ctx.arc(1.7, -0.8, 0.7, 0, Math.PI * 2);
+  ctx.arc(0, -1, 1.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  // Name tag: first clear berth wins, never over a world or its name.
+  // The name tag parks clear of plume, trail, banner and discs: while
+  // a banner owns the top strip it drops south-west of the hull into
+  // open chart; otherwise it rides the side away from the nearest
+  // world. First berth with real clearance wins.
   let nearest = null;
   let nearestD = Infinity;
   for (const site of state.sites) {
@@ -230,13 +211,25 @@ export function drawSurveyShip(ctx, state) {
     sideX = -sideX;
     sideY = -sideY;
   }
-  const candidates = [];
-  if (state.scan.active) candidates.push({ x: ship.x - 58, y: ship.y + 84 });
-  candidates.push({ x: ship.x + sideX * 95, y: ship.y + sideY * 95 });
-  candidates.push({ x: ship.x, y: ship.y + 66 });
-  candidates.push({ x: ship.x - ux * 130, y: ship.y - uy * 130 });
+  const bannerLive = state.banner && state.time <= state.banner.until;
+  const south = [
+    { x: ship.x - 96, y: ship.y + 92 },
+    { x: ship.x - 72, y: ship.y + 80 },
+    { x: ship.x - 58, y: ship.y + 84 },
+    { x: ship.x + 72, y: ship.y + 80 },
+    { x: ship.x - 20, y: ship.y + 104 },
+    { x: ship.x, y: ship.y + 66 },
+  ];
+  const side = [
+    { x: ship.x + sideX * 95, y: ship.y + sideY * 95 },
+    { x: ship.x - ux * 130, y: ship.y - uy * 130 },
+  ];
+  const candidates = bannerLive || state.scan.active ? [...south, ...side] : [...side, ...south];
   const tag = candidates.find((c) => c.y >= 96 && c.x >= 40 && c.x <= 860 &&
-    state.sites.every((s) => Math.hypot(c.x - s.x, c.y - s.y) >= s.radius + 52)) ||
+    Math.hypot(c.x - HOME_BEACON.x, c.y - HOME_BEACON.y) >= 95 &&
+    state.caches.every((cache) => cache.taken ||
+      Math.abs(c.x - cache.x) > 123 || c.y < cache.y - 59 || c.y > cache.y - 17) &&
+    state.sites.every((s) => Math.hypot(c.x - s.x, c.y - s.y) >= s.radius + 40)) ||
     { x: ship.x, y: Math.max(96, ship.y + 66) };
   drawMapLabel(ctx, 'MOTH', tag.x, tag.y, 16, PALETTE.scan, 'center', 1);
 }

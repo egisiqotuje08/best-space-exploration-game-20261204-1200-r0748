@@ -1,6 +1,7 @@
 // hud-console.js — the survey console's upper half: title, objective,
-// harmonics, resources, the front clock, the Choir Market with its WAS
-// quotes, the selected-course card, and the SCAN/NEXT buttons.
+// harmonics with their sonar echoes, resources, the front clock, the
+// Choir Market quote line + ticker with WAS prices, the compact
+// selected-course card, and the SCAN/NEXT buttons.
 
 import { HOME_BEACON, distanceBetween } from './world-star-map.js';
 import { PALETTE } from './render-palette.js';
@@ -20,15 +21,15 @@ export function drawPanelTitle(ctx) {
 export function drawObjectiveBanner(ctx, state) {
   const y = 48;
   ctx.fillStyle = PANEL.inset;
-  ctx.fillRect(PANEL.x, y, PANEL.width, 31);
+  ctx.fillRect(PANEL.x, y, PANEL.width, 29);
   ctx.strokeStyle = PALETTE.route;
   ctx.lineWidth = 1.8;
-  ctx.strokeRect(PANEL.x, y, PANEL.width, 31);
+  ctx.strokeRect(PANEL.x, y, PANEL.width, 29);
   const remaining = HARMONICS_TO_WIN - state.harmonics.length;
   if (remaining > 0) {
-    panelText(ctx, 'RECORD 5 HARMONICS — DOCK HOME', PANEL.x + PANEL.width / 2, y + 16, 15, '#ffe9b8', 'center', true);
+    panelText(ctx, 'RECORD 5 HARMONICS — DOCK HOME', PANEL.x + PANEL.width / 2, y + 15, 15, '#ffe9b8', 'center', true);
   } else {
-    panelText(ctx, '5 HARMONICS — DOCK AT HOME NOW', PANEL.x + PANEL.width / 2, y + 16, 15, PALETTE.good, 'center', true);
+    panelText(ctx, '5 HARMONICS — DOCK AT HOME NOW', PANEL.x + PANEL.width / 2, y + 15, 15, PALETTE.good, 'center', true);
   }
 }
 
@@ -47,6 +48,16 @@ export function drawHarmonicsRow(ctx, state) {
     ctx.arc(cx, cy, 10, 0, Math.PI * 2);
     ctx.stroke();
     if (site) {
+      // A recorded tone echoes: dashed ring outside the solid one,
+      // the same sonar motif the map rings carry.
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 13.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
       ctx.fillStyle = site.toneColor;
       ctx.beginPath();
       ctx.arc(cx, cy, 4.6, 0, Math.PI * 2);
@@ -86,25 +97,27 @@ export function drawFrontClock(ctx, state) {
   panelText(ctx, 'TIME ' + formatClock(state.time) + ' · SPEED ' + Math.round(shipSpeed(state.ship)) + ' · WORLDS ' + charted + '/10 · LANES ' + lanesOpen + '/3', PANEL.x, y + 18, 12, PALETTE.muted, 'left', false);
 }
 
-// The Choir Market in two lines: three moving quotes, each with its WAS,
-// the salvage purse in the header, and the home fuel deal. Prices turn
-// every half minute; the WAS is the decision.
+// The Choir Market in one quote line plus a ticker: cache and toll
+// with their WAS on the quote line, home fuel and the buy deal on the
+// ticker beneath. Prices turn every half minute; the WAS is the
+// decision, so it stays bold enough to read at a glance.
 
-// The Choir Market in two lines: three moving quotes, each with its WAS,
-// the salvage purse in the header, and the home fuel deal. Prices turn
-// every half minute; the WAS is the decision.
+// The Choir Market in one quote line plus a ticker: cache and toll
+// with their WAS on the quote line, home fuel and the buy deal on the
+// ticker beneath. Prices turn every half minute; the WAS is the
+// decision, so it stays bold enough to read at a glance.
 export function drawChoirMarket(ctx, state) {
   const quotes = marketQuotes(state);
-  sectionHeader(ctx, 'CHOIR MARKET', 248, '◆ ' + state.salvage, PALETTE.route);
+  sectionHeader(ctx, 'CHOIR MARKET', 246, '◆ ' + state.salvage, PALETTE.route);
   const cacheText = 'CACHE +' + quotes.cache.now + 'F ' + arrowGlyph(quotes.cache);
-  panelText(ctx, cacheText, PANEL.x, 266, 13.5, PALETTE.good, 'left', true);
-  panelText(ctx, '(WAS +' + quotes.cache.was + ')', PANEL.x + 112, 266, 11.5, PALETTE.muted, 'left', false);
+  panelText(ctx, cacheText, PANEL.x, 262, 13.5, PALETTE.good, 'left', true);
+  panelText(ctx, '(WAS +' + quotes.cache.was + ')', PANEL.x + 112, 262, 11.5, PALETTE.muted, 'left', false);
   const tollText = 'TOLL ◆' + quotes.toll.now + ' ' + arrowGlyph(quotes.toll);
-  panelText(ctx, tollText, PANEL.x + 196, 266, 13.5, PALETTE.lane, 'left', true);
-  panelText(ctx, '(WAS ◆' + quotes.toll.was + ')', PANEL.x + 272, 266, 11.5, PALETTE.muted, 'left', false);
+  panelText(ctx, tollText, PANEL.x + 196, 262, 13.5, PALETTE.lane, 'left', true);
+  panelText(ctx, '(WAS ◆' + quotes.toll.was + ')', PANEL.x + 272, 262, 11.5, PALETTE.muted, 'left', false);
   const fuelText = 'FUEL @HOME ' + quotes.fuel.now + 'F/◆ ' + arrowGlyph(quotes.fuel);
-  panelText(ctx, fuelText, PANEL.x, 284, 13.5, PALETTE.route, 'left', true);
-  panelText(ctx, '(WAS ' + quotes.fuel.was + ')', PANEL.x + 148, 284, 11.5, PALETTE.muted, 'left', false);
+  panelText(ctx, fuelText, PANEL.x, 278, 12.5, PALETTE.route, 'left', true);
+  panelText(ctx, '(WAS ' + quotes.fuel.was + ')', PANEL.x + 140, 278, 11, PALETTE.muted, 'left', false);
   drawBuyFuelButton(ctx, state);
 }
 
@@ -118,52 +131,51 @@ function drawBuyFuelButton(ctx, state) {
   ctx.strokeStyle = ready ? '#ffe9b8' : PANEL.edge;
   ctx.lineWidth = 1.4;
   ctx.strokeRect(b.x, b.y, b.w, b.h);
-  panelText(ctx, 'BUY ' + deal.fuel + 'F · ◆' + deal.cost, b.x + b.w / 2, b.y + b.h / 2, 12.5, ready ? '#241a04' : PALETTE.muted, 'center', true);
+  panelText(ctx, 'BUY ' + deal.fuel + 'F · ◆' + deal.cost, b.x + b.w / 2, b.y + b.h / 2, 11.5, ready ? '#241a04' : PALETTE.muted, 'center', true);
 }
 
 export function drawSelectedCourseCard(ctx, state) {
-  const y = 298;
+  const y = 294;
   ctx.fillStyle = PANEL.inset;
-  ctx.fillRect(PANEL.x, y, PANEL.width, 98);
+  ctx.fillRect(PANEL.x, y, PANEL.width, 86);
   ctx.strokeStyle = PANEL.edge;
   ctx.lineWidth = 1.4;
-  ctx.strokeRect(PANEL.x, y, PANEL.width, 98);
+  ctx.strokeRect(PANEL.x, y, PANEL.width, 86);
   const site = selectedSite(state);
   const ringX = PANEL.x + PANEL.width - 36;
-  const ringY = y + 44;
+  const ringY = y + 40;
   if (!site && state.route && state.route.targetId === 'home') {
-    panelText(ctx, 'HOME BEACON', PANEL.x + 12, y + 18, 19, PALETTE.good, 'left', true);
-    panelText(ctx, 'DOCKING RING · SURVEY COMPLETE', PANEL.x + 12, y + 35, 12, PALETTE.muted, 'left', true);
-    panelText(ctx, 'Five harmonics aboard. Ride home.', PANEL.x + 12, y + 52, 13.5, PALETTE.ink, 'left', false);
+    panelText(ctx, 'HOME BEACON', PANEL.x + 12, y + 17, 19, PALETTE.good, 'left', true);
+    panelText(ctx, 'DOCKING RING · SURVEY COMPLETE', PANEL.x + 12, y + 33, 12, PALETTE.muted, 'left', true);
+    panelText(ctx, 'Five harmonics aboard. Ride home.', PANEL.x + 12, y + 49, 13.5, PALETTE.ink, 'left', false);
     const was = state.route.wasEstimate ? ' (WAS ' + state.route.wasEstimate + ')' : '';
     const toll = state.route.toll ? 'TOLL ◆' + state.route.toll + ' · ' : '';
-    panelText(ctx, 'COURSE ≈' + state.route.fuelEstimate + ' FUEL' + was, PANEL.x + 12, y + 72, 15, PALETTE.route, 'left', true);
-    panelText(ctx, toll + 'TANKS ' + Math.round(state.fuel) + ' · DRIFT FREE', PANEL.x + 12, y + 88, 12, PALETTE.muted, 'left', false);
+    panelText(ctx, 'COURSE ≈' + state.route.fuelEstimate + ' FUEL' + was, PANEL.x + 12, y + 66, 15, PALETTE.route, 'left', true);
+    panelText(ctx, toll + 'TANKS ' + Math.round(state.fuel) + ' · DRIFT FREE', PANEL.x + 12, y + 79, 11, PALETTE.muted, 'left', false);
     drawScanRing(ctx, state, null, ringX, ringY);
     return;
   }
   if (!site) {
-    panelText(ctx, 'NO COURSE PLOTTED', PANEL.x + 12, y + 20, 17, PALETTE.ink, 'left', true);
-    panelText(ctx, 'Click a world — or a contract — to plot', PANEL.x + 12, y + 44, 13.5, PALETTE.muted, 'left', false);
-    panelText(ctx, 'a priced course. Fly in range, then scan.', PANEL.x + 12, y + 62, 13.5, PALETTE.muted, 'left', false);
+    panelText(ctx, 'NO COURSE PLOTTED', PANEL.x + 12, y + 19, 17, PALETTE.ink, 'left', true);
+    panelText(ctx, 'Click a world — or a contract — to plot', PANEL.x + 12, y + 42, 13.5, PALETTE.muted, 'left', false);
+    panelText(ctx, 'a priced course. Fly in range, then scan.', PANEL.x + 12, y + 59, 13.5, PALETTE.muted, 'left', false);
     drawScanRing(ctx, state, null, ringX, ringY);
     return;
   }
   const dist = Math.round(distanceBetween(state.ship.x, state.ship.y, site.x, site.y));
-  panelText(ctx, site.name, PANEL.x + 12, y + 18, 19, PALETTE.ink, 'left', true);
-  panelText(ctx, site.kindLabel + ' · ' + dist + ' PX OUT', PANEL.x + 12, y + 35, 12, PALETTE.muted, 'left', true);
+  panelText(ctx, site.name, PANEL.x + 12, y + 17, 19, PALETTE.ink, 'left', true);
+  panelText(ctx, site.kindLabel + ' · ' + dist + ' PX OUT', PANEL.x + 12, y + 33, 12, PALETTE.muted, 'left', true);
   const toneText = site.recorded ? 'TONE ' + site.tone + ' — RECORDED'
     : siteToneIsNamed(state, site) ? 'TONE ' + site.tone + ' — UNRECORDED'
     : 'TONE UNRECORDED';
-  panelText(ctx, toneText, PANEL.x + 12, y + 52, 14, site.toneColor, 'left', true);
   const hazardText = site.recorded ? site.hazard : 'UNSURVEYED';
-  panelText(ctx, 'GRAVITY ' + site.gravity + ' · HAZARD ' + hazardText, PANEL.x + 12, y + 67, 12.5, PALETTE.ink, 'left', false);
+  panelText(ctx, toneText + ' · ' + site.gravity + ' · ' + hazardText, PANEL.x + 12, y + 49, 12.5, site.toneColor, 'left', true);
   const estimate = state.route && state.route.targetId === site.id ? state.route.fuelEstimate : null;
   const was = state.route && state.route.wasEstimate ? ' (WAS ' + state.route.wasEstimate + ')' : '';
   const toll = state.route && state.route.toll ? ' · TOLL ◆' + state.route.toll : '';
-  panelText(ctx, estimate !== null ? 'COURSE ≈' + estimate + ' FUEL' + was + toll : 'COURSE —', PANEL.x + 12, y + 81, 15, PALETTE.route, 'left', true);
+  panelText(ctx, estimate !== null ? 'COURSE ≈' + estimate + ' FUEL' + was + toll : 'COURSE —', PANEL.x + 12, y + 66, 15, PALETTE.route, 'left', true);
   // Fuel beside the price: the route is a decision against the tanks.
-  panelText(ctx, 'TANKS ' + Math.round(state.fuel) + ' · DRIFT FREE · SCAN −6F', PANEL.x + 12, y + 92, 10.5, PALETTE.muted, 'left', false);
+  panelText(ctx, 'TANKS ' + Math.round(state.fuel) + ' · DRIFT FREE · SCAN −6F', PANEL.x + 12, y + 79, 10.5, PALETTE.muted, 'left', false);
   drawScanRing(ctx, state, site, ringX, ringY);
 }
 
@@ -173,7 +185,18 @@ export function drawSelectedCourseCard(ctx, state) {
 // The resonance ring: while scanning it fills with the held contact and
 // counts the percent; at rest it shows how close the ship is to range.
 export function drawScanRing(ctx, state, site, cx, cy) {
-  const r = 22;
+  const r = 21;
+  // Sonar dial ticks: twelve bearings around the resonance ring, the
+  // console echoing the map's listening motif.
+  ctx.strokeStyle = 'rgba(101, 230, 224, 0.4)';
+  ctx.lineWidth = 1.4;
+  for (let t = 0; t < 12; t++) {
+    const a = (t / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r + 4), cy + Math.sin(a) * (r + 4));
+    ctx.lineTo(cx + Math.cos(a) * (r + 8), cy + Math.sin(a) * (r + 8));
+    ctx.stroke();
+  }
   ctx.strokeStyle = '#22384c';
   ctx.lineWidth = 5;
   ctx.beginPath();

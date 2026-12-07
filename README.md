@@ -31,9 +31,14 @@ with no network requests and no build step; all sound is synthesised with WebAud
 ## Layout
 
 - `game/` — the playable game: `index.html`, `style.css`, and ES modules under `game/src/`
-  split by job (star map, ship flight, route planner, scan pulse, discoveries, contracts,
-  market, upgrades, the Dissonance front, map rendering, HUD panels, input, sound,
-  screenshot staging, main loop).
+  split by job, one task per file and none over 300 lines: world data, ship flight, route
+  planner, scan pulse, discoveries, contracts, market, upgrades, the Dissonance front;
+  rendering by layer (`render-palette`, `render-labels`, `render-backdrop`, `render-worlds`,
+  `render-surfaces`, `render-lanes`, `render-chart`, `render-scan`, `render-ship`, composed
+  by `render-map`); the console by section (`hud-shared`, `hud-console`, `hud-board`,
+  `hud-screens`, composed by `hud-panels`); input and sound; game state, simulation and the
+  scripted self-test; screenshot staging (`shot-helpers`, `shot-scenes`, `shot-staging`);
+  and the main loop.
 - `screenshots/` — four renders of the game taken by its maker; the first is the cover.
 - `main.ts` — the entry program: copies `game/` and `screenshots/` to the output
   directory and writes `dossier.json` with the vendored make.fun library.

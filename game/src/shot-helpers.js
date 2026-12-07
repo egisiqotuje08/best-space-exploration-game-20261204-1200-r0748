@@ -86,13 +86,24 @@ export function completeSlot(state, slotIndex) {
 // market quoting, a derelict cache priced on the map.
 
 export function stageBurst(state, x, y, color) {
-  for (let i = 0; i < 18; i++) {
-    const angle = (i / 18) * Math.PI * 2 + 0.4;
-    const dist = 34 + (i % 4) * 13;
+  // A landing you can see: thirty tone sparks in three shells, big
+  // enough to read when the sheet shrinks the frame.
+  for (let i = 0; i < 30; i++) {
+    const angle = (i / 30) * Math.PI * 2 + 0.4;
+    const dist = 36 + (i % 3) * 26 + (i % 5) * 6;
     state.particles.push({
       x: x + Math.cos(angle) * dist,
       y: y + Math.sin(angle) * dist,
-      vx: 0, vy: 0, life: 0.9, maxLife: 0.9, size: 3, color,
+      vx: 0, vy: 0, life: 1.1, maxLife: 1.1, size: 2.8 + (i % 3) * 0.9, color,
+    });
+  }
+  for (let i = 0; i < 10; i++) {
+    const angle = (i / 10) * Math.PI * 2 + 0.9;
+    const dist = 96 + (i % 3) * 18;
+    state.particles.push({
+      x: x + Math.cos(angle) * dist,
+      y: y + Math.sin(angle) * dist,
+      vx: 0, vy: 0, life: 0.8, maxLife: 0.8, size: 2.2, color,
     });
   }
 }

@@ -13,20 +13,20 @@ export const PANEL = {
 };
 
 export const PANEL_BUTTONS = {
-  scan: { x: PANEL_X + 18, y: 402, w: 200, h: 24 },
-  next: { x: PANEL_X + 226, y: 402, w: 136, h: 24 },
+  scan: { x: PANEL_X + 18, y: 388, w: 200, h: 24 },
+  next: { x: PANEL_X + 226, y: 388, w: 136, h: 24 },
 };
 
-export const BUY_FUEL_BUTTON = { x: PANEL_X + 250, y: 274, w: 112, h: 20 };
+export const BUY_FUEL_BUTTON = { x: PANEL_X + 252, y: 268, w: 110, h: 18 };
 
 export function contractRowRect(i) {
-  return { x: PANEL.x, y: 456 + i * 40, w: PANEL.width, h: 36 };
+  return { x: PANEL.x, y: 440 + i * 38, w: PANEL.width, h: 34 };
 }
 
 export function upgradeCellRect(i) {
   const col = i % 2;
   const row = Math.floor(i / 2);
-  return { x: PANEL.x + col * 176, y: 600 + row * 30, w: 168, h: 26 };
+  return { x: PANEL.x + col * 176, y: 582 + row * 30, w: 168, h: 26 };
 }
 
 export function panelText(ctx, text, x, y, size, color, align, bold) {

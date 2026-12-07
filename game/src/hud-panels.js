@@ -4,7 +4,7 @@
 
 import { PANEL_X, CANVAS_HEIGHT } from './world-star-map.js';
 import { drawPanelTitle, drawObjectiveBanner, drawHarmonicsRow, drawResourceBars, drawFrontClock, drawChoirMarket, drawSelectedCourseCard, drawConsoleButtons } from './hud-console.js';
-import { drawContractBoard, drawChoirworks, drawShipLog } from './hud-board.js';
+import { drawContractBoard, drawChoirworks, drawShipLog, drawConsoleFooter } from './hud-board.js';
 
 export { PANEL_BUTTONS, BUY_FUEL_BUTTON, contractRowRect, upgradeCellRect } from './hud-shared.js';
 export { drawTitleScreen, drawEndScreen } from './hud-screens.js';
@@ -26,4 +26,5 @@ export function drawSidePanel(ctx, state) {
   drawContractBoard(ctx, state);
   drawChoirworks(ctx, state);
   drawShipLog(ctx, state);
+  drawConsoleFooter(ctx);
 }
