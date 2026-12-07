@@ -1,10 +1,9 @@
-// discoveries.js — what a recorded harmonic does to the map. Every tone
-// changes the next decision: a lane opens, a danger is charted, a cache
-// appears, the timetable resolves, or a quiet gap opens in the noise.
-// Every tone also pays the Choir's tithe: salvage to spend in the
-// Choirworks or on the market's moving prices.
+// What a recorded harmonic does to the map: a discovery, a market shift,
+// and salvage to spend in the Choirworks or on the moving market.
 
 import { findSiteById } from './world-star-map.js';
+import { gainSalvage } from './upgrades.js';
+import { bumpMarket } from './market.js';
 
 export const HARMONICS_TO_WIN = 5;
 export const CACHE_FUEL = 30;
@@ -19,18 +18,28 @@ export function createCache(x, y, revealedBy) {
 export function recordHarmonic(state, site) {
   site.recorded = true;
   state.harmonics.push(site.tone);
-  state.salvage += HARMONIC_SALVAGE;
+
+  const gained = gainSalvage(state, HARMONIC_SALVAGE);
+  state.lastSalvageGain = gained;
+  const holdFull = gained < HARMONIC_SALVAGE ? ' (hold full)' : '';
   const lines = [
-    { tag: 'TONE', text: site.tone + ' recorded at ' + site.name + '. +◆' + HARMONIC_SALVAGE },
+    {
+      tag: 'TONE',
+      text: site.tone + ' recorded at ' + site.name + '. +◆' + gained + holdFull,
+    },
   ];
-  applyDiscoveryEffect(state, site, lines);
+
+  const laneOpened = applyDiscoveryEffect(state, site, lines);
+  bumpMarket(state, laneOpened ? 'lane open: tolls ease' : site.tone + ' repriced the Choir');
   return lines;
 }
 
 export function applyDiscoveryEffect(state, site, lines) {
+  let laneOpened = false;
+
   switch (site.id) {
     case 'nacre':
-      openEchoLane(state, 'lane-nacre-bellwether');
+      laneOpened = openEchoLane(state, 'lane-nacre-bellwether');
       lines.push({ tag: 'LANE', text: 'Lane NACRE to BELLWETHER: half burn.' });
       break;
     case 'bellwether':
@@ -66,21 +75,26 @@ export function applyDiscoveryEffect(state, site, lines) {
       lines.push({ tag: 'CHART', text: 'All tones named. Choose the fifth.' });
       break;
     case 'thorn':
-      openEchoLane(state, 'lane-thorn-lumen');
+      laneOpened = openEchoLane(state, 'lane-thorn-lumen');
       lines.push({ tag: 'LANE', text: 'Lane THORN to LUMEN open.' });
       break;
     case 'kestrel':
-      openEchoLane(state, 'lane-kestrel-home');
+      laneOpened = openEchoLane(state, 'lane-kestrel-home');
       lines.push({ tag: 'LANE', text: 'Lane KESTREL to HOME open.' });
       break;
     default:
       break;
   }
+
+  return laneOpened;
 }
 
+// Returns true only when this call actually changes a closed lane to open.
 export function openEchoLane(state, laneId) {
-  const lane = state.lanes.find((l) => l.id === laneId);
-  if (lane) lane.open = true;
+  const lane = state.lanes.find((item) => item.id === laneId);
+  if (!lane || lane.open) return false;
+  lane.open = true;
+  return true;
 }
 
 // A cache is collected by flying through it: fuel now, at the market's
