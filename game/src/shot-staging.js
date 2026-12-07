@@ -73,10 +73,12 @@ function completeSlot(state, slotIndex) {
   else state.contracts.slots[slotIndex].status = 'done';
 }
 
-// COVER: mid-survey, focal pair centre-frame — the big tuning-fork ship
-// thrusting toward the ringed giant BELLWETHER with the scan ring at 62%,
-// two tones aboard, the Cantus Drive fitted, three contracts pulling,
-// the market quoting, a derelict cache priced on the map.
+// COVER: one focal pair, centre-frame — MOTH riding the echo lane at
+// speed into the ringed giant BELLWETHER, nose over its western limb,
+// scan pulses answering at 68%. The last scan's answer is bannered:
+// TIDEGLASS charted, the lane opened, and the ship is surfing it. Two
+// tones aboard, Cantus Drive fitted, three contracts pulling, the
+// market quoting, a derelict cache priced on the map.
 export function stageCoverScene(state) {
   state.mode = 'play';
   state.time = 54;
@@ -88,19 +90,42 @@ export function stageCoverScene(state) {
   state.salvage = 35;
   state.fuel = 62;
   state.hull = 92;
-  setShip(state, 300, 215, 68, -29, true);
-  seedTrail(state, 228, 178, 252, 200, 17);
+  // On the lane, at lane speed, heading along its tangent into the giant.
+  const lane = state.lanes.find((l) => l.id === 'lane-nacre-bellwether');
+  const shipPoint = pointOnLane(state, lane, 0.74);
+  const aheadPoint = pointOnLane(state, lane, 0.78);
+  const tangentLen = Math.hypot(aheadPoint.x - shipPoint.x, aheadPoint.y - shipPoint.y) || 1;
+  const laneSpeed = 178;
+  setShip(
+    state, shipPoint.x, shipPoint.y,
+    ((aheadPoint.x - shipPoint.x) / tangentLen) * laneSpeed,
+    ((aheadPoint.y - shipPoint.y) / tangentLen) * laneSpeed,
+    true
+  );
+  state.laneProximity = 0;
+  // The drift trail lies along the lane curve itself: a comet tail on
+  // the current the ship is riding.
+  state.trail = [];
+  for (let i = 0; i < 18; i++) {
+    state.trail.push(pointOnLane(state, lane, 0.3 + (0.44 * i) / 17));
+  }
   selectAndPlot(state, 'bellwether');
   if (state.route.fuelEstimate > 0) {
     state.route.wasEstimate = Math.max(state.route.fuelEstimate + 1, Math.round(state.route.fuelEstimate / 0.8));
   }
   state.scan = { active: true, siteId: 'bellwether', progress: 0.68, outTimer: 0, pulsePhase: 0.4 };
+  state.banner = {
+    title: 'SCAN ANSWERS',
+    subtitle: 'TIDEGLASS charted · echo lane open · riding to BELLWETHER',
+    color: '#65e6e0',
+    until: state.time + 10,
+  };
   state.log = [
     { tag: 'SHIP', text: 'Launch confirmed. Noise front advancing.', at: 2 },
-    { tag: 'TONE', text: 'TIDEGLASS recorded at NACRE. +◆8', at: 21 },
-    { tag: 'LANE', text: 'Echo lane NACRE to BELLWETHER opened.', at: 22 },
+    { tag: 'QUIET', text: 'THE HELD NOTE recorded. Hull +20.', at: 30 },
     { tag: 'CONTRACT', text: 'Carry THE HELD NOTE to KESTREL: ◆16 +12F.', at: 40 },
-    { tag: 'QUIET', text: 'THE HELD NOTE recorded. Hull +20.', at: 41 },
+    { tag: 'TONE', text: 'TIDEGLASS recorded at NACRE. +◆8', at: 46 },
+    { tag: 'LANE', text: 'Echo lane NACRE to BELLWETHER opened.', at: 47 },
     { tag: 'SHIP', text: 'Scan started: BELLWETHER (-6 fuel).', at: 52 },
   ];
 }
@@ -123,8 +148,8 @@ export function stageDiscoveryScene(state) {
   completeSlot(state, 2); // race BELLWETHER -> chart 5 worlds
   state.fuel = 61;
   state.hull = 100;
-  setShip(state, 425, 175, 19, 35, true);
-  seedTrail(state, 372, 210, 398, 192, 9);
+  setShip(state, 392, 150, 40, 14, true);
+  seedTrail(state, 305, 108, 350, 132, 12);
   selectAndPlot(state, 'thorn');
   state.route.wasEstimate = 12;
   state.discoveryPulse = { x: bellwether.x, y: bellwether.y, radius: bellwether.radius, color: bellwether.toneColor, until: state.time + 10 };
@@ -161,7 +186,7 @@ export function stageLaneScene(state) {
   openEchoLane(state, 'lane-thorn-lumen');
   openEchoLane(state, 'lane-kestrel-home');
   state.minesRevealed = true;
-  state.caches.push(createCache(560, 455, 'lumen'));
+  state.caches.push(createCache(578, 455, 'lumen'));
   state.upgrades['cantus-drive'] = true;
   state.upgrades['long-ear'] = true;
   state.salvage = 108;
@@ -171,15 +196,15 @@ export function stageLaneScene(state) {
   completeSlot(state, 2); // chart 5 -> chart 8 worlds
   state.fuel = 44;
   state.hull = 66;
-  setShip(state, 720, 560, -104, -28, true);
-  seedTrail(state, 795, 590, 760, 575, 22);
+  setShip(state, 680, 545, -104, -28, true);
+  seedTrail(state, 790, 585, 740, 568, 22);
   state.selectedId = null;
   const lane = state.lanes.find((l) => l.id === 'lane-kestrel-home');
   const lanePoints = [];
   for (const t of [0.25, 0.45, 0.65, 0.85]) lanePoints.push(pointOnLane(state, lane, t));
   state.route = {
     targetId: 'home',
-    points: [{ x: 720, y: 560 }, ...lanePoints, { x: HOME_BEACON.x, y: HOME_BEACON.y }],
+    points: [{ x: 680, y: 545 }, ...lanePoints, { x: HOME_BEACON.x, y: HOME_BEACON.y }],
     fuelEstimate: 6,
     wasEstimate: 23,
     toll: 5,
@@ -225,7 +250,7 @@ export function stageChoiceScene(state) {
   markRecorded(state, 'lumen');
   openEchoLane(state, 'lane-nacre-bellwether');
   state.minesRevealed = true;
-  state.caches.push(createCache(560, 455, 'lumen'));
+  state.caches.push(createCache(578, 455, 'lumen'));
   state.upgrades['cantus-drive'] = true;
   state.salvage = 48;
   completeSlot(state, 1);
@@ -266,7 +291,7 @@ export function stageReturnScene(state) {
   openEchoLane(state, 'lane-thorn-lumen');
   openEchoLane(state, 'lane-kestrel-home');
   state.minesRevealed = true;
-  state.caches.push(createCache(560, 455, 'lumen'));
+  state.caches.push(createCache(578, 455, 'lumen'));
   state.upgrades['cantus-drive'] = true;
   state.upgrades['long-ear'] = true;
   state.salvage = 108;
@@ -277,12 +302,12 @@ export function stageReturnScene(state) {
   completeSlot(state, 0); // race KESTREL -> queue empty, stays done
   state.fuel = 9;
   state.hull = 52;
-  setShip(state, 172, 350, -36, 4, true);
-  seedTrail(state, 232, 342, 200, 348, 8);
+  setShip(state, 200, 338, -36, 4, true);
+  seedTrail(state, 262, 330, 232, 336, 8);
   state.selectedId = null;
   state.route = {
     targetId: 'home',
-    points: [{ x: 172, y: 350 }, { x: 70, y: 360 }],
+    points: [{ x: 200, y: 338 }, { x: 70, y: 360 }],
     fuelEstimate: 3,
   };
   state.banner = {

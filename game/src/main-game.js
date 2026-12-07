@@ -186,7 +186,7 @@ function updateTrail(state, dt) {
   const last = state.trail[state.trail.length - 1];
   if (!last || distanceBetween(ship.x, ship.y, last.x, last.y) > 5) {
     state.trail.push({ x: ship.x, y: ship.y });
-    if (state.trail.length > 30) state.trail.splice(0, state.trail.length - 30);
+    if (state.trail.length > 42) state.trail.splice(0, state.trail.length - 42);
   }
 }
 

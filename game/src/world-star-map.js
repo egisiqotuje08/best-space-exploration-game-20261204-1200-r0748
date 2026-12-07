@@ -18,7 +18,7 @@ export function createSiteCatalogue() {
     { id: 'nacre', name: 'NACRE', kind: 'ocean', kindLabel: 'OCEAN MOON', x: 220, y: 160, radius: 27,
       tone: 'TIDEGLASS', toneColor: '#39c2d7', gravity: '0.6g', hazard: 'Calm shallows',
       discovery: 'Echo lane NACRE to BELLWETHER opened: half burn north.' },
-    { id: 'bellwether', name: 'BELLWETHER', kind: 'ringed', kindLabel: 'RINGED WORLD', x: 465, y: 180, radius: 34,
+    { id: 'bellwether', name: 'BELLWETHER', kind: 'ringed', kindLabel: 'RINGED WORLD', x: 465, y: 180, radius: 46,
       tone: 'COPPER HUM', toneColor: '#e8b36a', gravity: '1.8g', hazard: 'Mine belt east',
       discovery: 'Mine belt charted: the direct THORN line is mined.' },
     { id: 'quietus', name: 'QUIETUS', kind: 'barren', kindLabel: 'BARREN WORLD', x: 362, y: 308, radius: 22,

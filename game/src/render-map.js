@@ -78,34 +78,50 @@ export function drawStarfield(ctx, state) {
 export function drawGravityWells(ctx, state) {
   for (const well of state.wells) {
     if (!well.charted) continue;
-    ctx.strokeStyle = 'rgba(150, 130, 220, 0.15)';
-    ctx.lineWidth = 1.3;
-    ctx.setLineDash([3, 9]);
+    // The scanned world's well ring would fight the focal pair; the scan
+    // rings already say "gravity lives here" while contact is held.
+    if (state.scan.active && state.scan.siteId) {
+      const scanSite = state.sites.find((s) => s.id === state.scan.siteId);
+      if (scanSite && scanSite.x === well.x && scanSite.y === well.y) continue;
+    }
+    ctx.strokeStyle = 'rgba(150, 130, 220, 0.09)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 10]);
     ctx.beginPath();
     ctx.arc(well.x, well.y, well.radius, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.strokeStyle = 'rgba(150, 130, 220, 0.07)';
-    ctx.beginPath();
-    ctx.arc(well.x, well.y, well.radius * 0.62, 0, Math.PI * 2);
-    ctx.stroke();
   }
 }
 
 export function drawEchoLanes(ctx, state) {
   for (const lane of state.lanes) {
     if (!lane.open) continue;
-    ctx.strokeStyle = 'rgba(95, 232, 200, 0.75)';
-    ctx.lineWidth = 3;
+    // The lane bed stays subordinate — a thin dim current — while bright
+    // flow streaks carry the speed, so a ridden lane reads as motion.
+    ctx.strokeStyle = 'rgba(95, 232, 200, 0.42)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     for (let i = 0; i <= 32; i++) {
       const p = pointOnLane(state, lane, i / 32);
       if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
     }
     ctx.stroke();
+    // Flow streaks: short bright dashes racing along the current.
+    ctx.strokeStyle = 'rgba(190, 255, 235, 0.85)';
+    ctx.lineWidth = 2.4;
+    for (let k = 0; k < 6; k++) {
+      const t = ((k / 6 + state.time * 0.07) % 1);
+      const p = pointOnLane(state, lane, t);
+      const q = pointOnLane(state, lane, Math.min(1, t + 0.045));
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+    }
     // Chevron ticks flowing along the lane show which way the current runs.
-    ctx.strokeStyle = 'rgba(190, 255, 235, 0.9)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(190, 255, 235, 0.55)';
+    ctx.lineWidth = 1.8;
     for (let k = 0; k < 5; k++) {
       const t = ((k / 5 + state.time * 0.05) % 1);
       const p = pointOnLane(state, lane, t);
@@ -117,25 +133,78 @@ export function drawEchoLanes(ctx, state) {
       ctx.lineTo(p.x - Math.cos(ang + 0.6) * 7, p.y - Math.sin(ang + 0.6) * 7);
       ctx.stroke();
     }
-    const { from, to } = laneEndpoints(state, lane);
-    const mid = pointOnLane(state, lane, 0.5);
-    const ahead = pointOnLane(state, lane, 0.54);
-    const tangent = Math.atan2(ahead.y - mid.y, ahead.x - mid.x);
-    let offX = -Math.sin(tangent) * 40;
-    let offY = Math.cos(tangent) * 40;
-    if (offY > 0) { offX = -offX; offY = -offY; }
-    // North of the curve is the quiet side of this chart: planet names sit
-    // just above their worlds, so the toll label rides higher still. Flip
-    // south when the ship crowds the northern spot, or when a world's own
-    // labels (name above, tone below) already live there.
-    const ship = state.ship;
-    const northDist = Math.hypot(mid.x + offX - ship.x, mid.y + offY - ship.y);
-    const southDist = Math.hypot(mid.x - offX - ship.x, mid.y - offY - ship.y);
-    const labelCrowded = state.sites.some((s) => Math.hypot(mid.x + offX - s.x, mid.y + offY - s.y) < 90);
-    if ((northDist < 95 && southDist > northDist) || labelCrowded) { offX = -offX; offY = -offY; }
-    drawMapLabel(ctx, 'ECHO LANE · TOLL ◆' + marketQuotes(state).toll.now, mid.x + offX, mid.y + offY, 13.5, PALETTE.lane, 'center');
-    void from; void to;
+    void laneEndpoints;
   }
+}
+
+// Lane name-tags ride on a dark pill south of the curve's western third —
+// clear of the banner, the focal pair, and planet names. When the ship is
+// inside a lane the tag says so: riding the current is the mechanic.
+export function drawLaneLabels(ctx, state) {
+  for (const lane of state.lanes) {
+    if (!lane.open) continue;
+    const ship = state.ship;
+    // Riding is measured against this lane's own curve, at lane speed:
+    // a slow drift across the current is not surfing it.
+    let laneDist = Infinity;
+    let shipT = 0;
+    for (let i = 0; i <= 24; i++) {
+      const p = pointOnLane(state, lane, i / 24);
+      const d = Math.hypot(p.x - ship.x, p.y - ship.y);
+      if (d < laneDist) { laneDist = d; shipT = i / 24; }
+    }
+    const speed = Math.hypot(ship.vx, ship.vy);
+    const riding = laneDist < 26 && speed > 90;
+    const toll = marketQuotes(state).toll.now;
+    const text = riding
+      ? 'RIDING LANE · ½ BURN · ◆' + toll
+      : 'ECHO LANE · TOLL ◆' + toll;
+    const size = riding ? 12.5 : 11.5;
+    ctx.font = 'bold ' + size + 'px "Segoe UI", Arial, sans-serif';
+    const pillW = ctx.measureText(text).width + 18;
+    const pillH = size + 11;
+    // Candidate anchors south of the curve, first clear spot wins: a
+    // ridden lane tags beside the ship's stretch of current, an idle
+    // lane tags along its length wherever the chart is quiet.
+    const candidates = riding
+      ? [[shipT + 0.02, 48], [shipT + 0.08, 48], [shipT - 0.04, 48], [shipT + 0.02, 60]]
+      : [[0.42, 52], [0.55, 52], [0.64, 52], [0.72, 52], [0.78, 52], [0.42, 64], [0.55, 64], [0.34, 52]];
+    let placed = null;
+    for (const [t, offset] of candidates) {
+      const anchor = pointOnLane(state, lane, Math.max(0.05, Math.min(0.95, t)));
+      const ahead = pointOnLane(state, lane, Math.max(0.05, Math.min(0.99, t + 0.04)));
+      const tangent = Math.atan2(ahead.y - anchor.y, ahead.x - anchor.x);
+      let offX = -Math.sin(tangent) * offset;
+      let offY = Math.cos(tangent) * offset;
+      if (offY < 0) { offX = -offX; offY = -offY; }
+      const cx = anchor.x + offX;
+      const cy = anchor.y + offY;
+      if (lanePillClear(state, cx, cy, pillW, pillH)) { placed = { cx, cy }; break; }
+    }
+    if (!placed) {
+      const anchor = pointOnLane(state, lane, 0.42);
+      placed = { cx: anchor.x, cy: anchor.y + 56 };
+    }
+    drawPillLabel(ctx, text, placed.cx, placed.cy, size, PALETTE.lane, riding ? 0.92 : 0.55);
+  }
+}
+
+// A lane pill may sit on a disc's edge (chart annotations do), but never
+// over a world's name, tone line, cache tag, or the beacon's labels.
+function lanePillClear(state, cx, cy, w, h) {
+  const rect = { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
+  const hits = (x0, y0, x1, y1) => rect.x0 < x1 && rect.x1 > x0 && rect.y0 < y1 && rect.y1 > y0;
+  for (const site of state.sites) {
+    if (hits(site.x - 76, site.y - site.radius - 36, site.x + 76, site.y - site.radius - 6)) return false;
+    if (hits(site.x - 76, site.y + site.radius + 4, site.x + 76, site.y + site.radius + 34)) return false;
+    if (Math.hypot(cx - site.x, cy - site.y) < site.radius + 10) return false;
+  }
+  for (const cache of state.caches) {
+    if (!cache.taken && hits(cache.x - 95, cache.y - 51, cache.x + 95, cache.y - 25)) return false;
+  }
+  if (hits(0, 292, 145, 312)) return false;
+  if (hits(10, 416, 130, 436)) return false;
+  return true;
 }
 
 export function drawPlottedCourse(ctx, state) {
@@ -155,21 +224,21 @@ export function drawPlottedCourse(ctx, state) {
     ctx.beginPath();
     ctx.arc(point.x, point.y, 6, 0, Math.PI * 2);
     ctx.fill();
-    drawPillLabel(ctx, 'BENDS AROUND MINES', point.x + 84, point.y + 34, 13.5, PALETTE.route);
+    drawPillLabel(ctx, 'BENDS AROUND MINES', point.x + 84, point.y + 34, 12.5, PALETTE.route, 0.85);
   }
   const legStart = route.points[0];
   const legEnd = route.points[1];
   const legDx = legEnd.x - legStart.x;
   const legDy = legEnd.y - legStart.y;
   const legLen = Math.sqrt(legDx * legDx + legDy * legDy) || 1;
-  // Price label sits beside the line on its southern side. On a long leg
-  // it rides further along and further out, clear of the ship sprite at
-  // the leg's start and of the target's ring at its end.
-  const normalScale = legLen < 150 ? 34 : 52;
+  // Price label sits beside the line on its southern side. Short final
+  // approaches price themselves well clear of the big ship sprite and the
+  // target's disc; long legs ride further along, clear of both ends.
+  const normalScale = legLen < 90 ? 74 : legLen < 150 ? 62 : 52;
   let normalX = (-legDy / legLen) * normalScale;
   let normalY = (legDx / legLen) * normalScale;
   if (normalY < 0) { normalX = -normalX; normalY = -normalY; }
-  const fraction = legLen < 150 ? 0.3 : 0.72;
+  const fraction = legLen < 150 ? 0.25 : 0.72;
   let labelX = legStart.x + legDx * fraction + normalX;
   let labelY = legStart.y + legDy * fraction + normalY;
   // On a bent course the price belongs at the bend, where the decision is.
@@ -179,16 +248,16 @@ export function drawPlottedCourse(ctx, state) {
     labelY = bend.y - 36;
   } else if (route.points.length > 3) {
     // A long multi-point course (riding an echo lane home) prices itself
-    // near the home end, north of the line where the chart is quiet.
+    // near the home end, east of the beacon's own label.
     const nearHomePoint = route.points[route.points.length - 2];
-    labelX = nearHomePoint.x;
-    labelY = nearHomePoint.y - 56;
+    labelX = nearHomePoint.x + 88;
+    labelY = nearHomePoint.y - 54;
   }
   const tollText = route.toll ? ' · TOLL ◆' + route.toll : '';
   const priceText = (route.wasEstimate
     ? 'COURSE ≈' + route.fuelEstimate + ' FUEL (WAS ' + route.wasEstimate + ')'
     : 'COURSE ≈' + route.fuelEstimate + ' FUEL') + tollText;
-  drawPillLabel(ctx, priceText, labelX, labelY, 16.5, PALETTE.route);
+  drawPillLabel(ctx, priceText, labelX, labelY, 15.5, PALETTE.route, 0.96);
 }
 
 export function drawMineBelt(ctx, state) {
@@ -229,7 +298,7 @@ export function drawFuelCaches(ctx, state) {
     ctx.fillRect(cache.x - 4, cache.y - 15, 8, 4);
     const quotes = marketQuotes(state);
     const bonus = cacheBonus(state);
-    drawPillLabel(ctx, 'CACHE +' + (quotes.cache.now + bonus) + ' (WAS +' + (quotes.cache.was + bonus) + ')', cache.x, cache.y - 38, 13.5, PALETTE.good);
+    drawPillLabel(ctx, 'CACHE +' + (quotes.cache.now + bonus) + ' (WAS +' + (quotes.cache.was + bonus) + ')', cache.x, cache.y - 38, 12, PALETTE.good, 0.62);
   }
 }
 
@@ -259,8 +328,8 @@ export function drawHomeBeacon(ctx, state) {
   ctx.beginPath();
   ctx.arc(home.x, home.y, 4, 0, Math.PI * 2);
   ctx.fill();
-  drawMapLabel(ctx, 'HOME BEACON', home.x + 4, home.y - home.dockRadius - 14, 17, '#ffe9b8', 'center');
-  if (ready) drawMapLabel(ctx, 'DOCK HERE', home.x + 4, home.y + home.dockRadius + 22, 15, PALETTE.good, 'center');
+  drawMapLabel(ctx, 'HOME BEACON', home.x + 4, home.y - home.dockRadius - 14, 15, '#ffe9b8', 'center', 0.85);
+  if (ready) drawMapLabel(ctx, 'DOCK HERE', home.x + 4, home.y + home.dockRadius + 22, 14, PALETTE.good, 'center', 0.95);
 }
 
 export function drawWorlds(ctx, state) {
@@ -412,23 +481,29 @@ function drawWorldSurface(ctx, site) {
 }
 
 function drawWorldLabels(ctx, state, site) {
-  const labelY = site.y - site.radius - 22;
-  drawMapLabel(ctx, site.name, site.x, labelY, 21, PALETTE.ink, 'center');
+  // One typographic hierarchy for the whole chart: the focal world (the
+  // scan target, else the plotted course) speaks loudest, recorded worlds
+  // next, and the unvisited dark stays quiet until the pilot goes there.
+  const focal = (state.scan.active && state.scan.siteId === site.id) || state.selectedId === site.id;
+  const nameSize = focal ? 25 : site.recorded ? 17 : 15;
+  const nameAlpha = focal ? 1 : site.recorded ? 0.88 : 0.62;
+  const labelY = site.y - site.radius - (focal ? 26 : 20);
+  drawMapLabel(ctx, site.name, site.x, labelY, nameSize, PALETTE.ink, 'center', nameAlpha);
   if (site.swallowed && !site.recorded) {
-    drawMapLabel(ctx, 'SWALLOWED', site.x, site.y + site.radius + 20, 15, PALETTE.danger, 'center');
+    drawMapLabel(ctx, 'SWALLOWED', site.x, site.y + site.radius + 18, 12, PALETTE.danger, 'center', 0.75);
     return;
   }
   if (site.recorded) {
-    drawMapLabel(ctx, 'TONE: ' + site.tone, site.x, site.y + site.radius + 21, 17, site.toneColor, 'center');
+    drawMapLabel(ctx, 'TONE: ' + site.tone, site.x, site.y + site.radius + 19, 12.5, site.toneColor, 'center', 0.85);
   } else if (siteToneIsNamed(state, site)) {
-    drawMapLabel(ctx, 'TONE: ' + site.tone + ' ?', site.x, site.y + site.radius + 21, 16, site.toneColor, 'center');
+    drawMapLabel(ctx, 'TONE: ' + site.tone + ' ?', site.x, site.y + site.radius + 19, 12, site.toneColor, 'center', 0.7);
   } else if (site.id !== state.selectedId) {
     // The selected world's card already says UNRECORDED; skipping the map
     // label keeps the course price pill clear of it.
-    drawMapLabel(ctx, 'UNRECORDED', site.x, site.y + site.radius + 20, 15, PALETTE.muted, 'center');
+    drawMapLabel(ctx, 'UNRECORDED', site.x, site.y + site.radius + 17, 11, PALETTE.muted, 'center', 0.45);
   }
   if (state.frontTimetableKnown && !site.recorded) {
-    drawMapLabel(ctx, 'NOISE IN ' + formatClock(siteSwallowEta(state, site)), site.x, site.y + site.radius + 40, 14, PALETTE.danger, 'center');
+    drawMapLabel(ctx, 'NOISE IN ' + formatClock(siteSwallowEta(state, site)), site.x, site.y + site.radius + 34, 11, PALETTE.danger, 'center', 0.65);
   }
 }
 
@@ -472,90 +547,160 @@ export function drawDissonanceFront(ctx, state) {
     ctx.save();
     ctx.translate(Math.min(MAP_WIDTH - 14, fx + 26), MAP_HEIGHT / 2);
     ctx.rotate(-Math.PI / 2);
-    drawMapLabel(ctx, 'NOISE FRONT — THE DISSONANCE', 0, 0, 14, '#ffb3b8', 'center');
+    drawMapLabel(ctx, 'NOISE FRONT — THE DISSONANCE', 0, 0, 14, '#ffb3b8', 'center', 0.8);
     ctx.restore();
-  } else {
+  } else if (!state.banner || state.time > state.banner.until) {
     // Once the front is mid-map, a horizontal tag at the top keeps planet
-    // names clear instead of a vertical label crossing them.
-    drawMapLabel(ctx, 'NOISE FRONT', fx - 12, 18, 14, '#ffb3b8', 'right');
+    // names clear instead of a vertical label crossing them. A live
+    // banner owns that strip, so the tag waits its turn.
+    drawMapLabel(ctx, 'NOISE FRONT', fx - 12, 18, 14, '#ffb3b8', 'right', 0.8);
   }
 }
 
 export function drawScanEffects(ctx, state) {
   const ship = state.ship;
-  // Standing scan-range ring: shows reach before the pilot commits.
-  ctx.strokeStyle = 'rgba(101, 230, 224, 0.3)';
-  ctx.lineWidth = 1.8;
-  ctx.setLineDash([5, 7]);
-  ctx.beginPath();
-  ctx.arc(ship.x, ship.y, scanRange(state), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  if (!state.scan.active) return;
+  if (!state.scan.active) {
+    // Standing scan-range ring: shows reach before the pilot commits.
+    // While a scan runs the pulse rings below replace it, so the focal
+    // pair is never crossed by a big idle circle.
+    ctx.strokeStyle = 'rgba(101, 230, 224, 0.2)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 8]);
+    ctx.beginPath();
+    ctx.arc(ship.x, ship.y, scanRange(state), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return;
+  }
   const site = state.sites.find((s) => s.id === state.scan.siteId);
   if (!site) return;
-  // Rings travelling ship -> site: the scan visibly answering.
+  // The scan answers out loud: concentric pulse waves expand from the
+  // ship itself, so the act of scanning is visible in a still frame.
+  // Radii stay inside the focal pair so rings never cross the site name.
+  for (let r = 0; r < 3; r++) {
+    const phase = (state.scan.pulsePhase + r / 3) % 1;
+    const radius = 18 + phase * 66;
+    ctx.strokeStyle = 'rgba(101, 230, 224, ' + (0.62 - phase * 0.5) + ')';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(ship.x, ship.y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Rings travelling ship -> site: the contact visibly answering back.
   for (let r = 0; r < 3; r++) {
     const phase = (state.scan.pulsePhase * 0.9 + r / 3) % 1;
-    const radius = 14 + phase * (site.radius + 26);
+    const radius = 12 + phase * (site.radius + 8);
     ctx.strokeStyle = 'rgba(101, 230, 224, ' + (0.85 - phase * 0.55) + ')';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(site.x, site.y, radius, 0, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(101,230,224,0.55)';
+  ctx.strokeStyle = 'rgba(101,230,224,0.5)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(ship.x, ship.y);
   ctx.lineTo(site.x, site.y);
   ctx.stroke();
-  // Progress arc + percent over the site.
+  // Progress arc around the site; the percent stacks east of the disc,
+  // clear of the banner above, the ship on the western limb, and the
+  // neighbouring world's sublabel.
   ctx.strokeStyle = PALETTE.scan;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 4.5;
   ctx.beginPath();
-  ctx.arc(site.x, site.y, site.radius + 16, -Math.PI / 2, -Math.PI / 2 + state.scan.progress * Math.PI * 2);
+  ctx.arc(site.x, site.y, site.radius + 15, -Math.PI / 2, -Math.PI / 2 + state.scan.progress * Math.PI * 2);
   ctx.stroke();
-  drawMapLabel(ctx, 'SCANNING ' + Math.round(state.scan.progress * 100) + '%', site.x, site.y - site.radius - 52, 18, PALETTE.scan, 'center');
+  drawMapLabel(ctx, Math.round(state.scan.progress * 100) + '%', site.x + site.radius + 53, site.y - 32, 26, PALETTE.scan, 'center', 1);
+  drawMapLabel(ctx, 'SCANNING', site.x + site.radius + 53, site.y - 9, 12, PALETTE.scan, 'center', 0.9);
 }
 
 export function drawSurveyShip(ctx, state) {
   const ship = state.ship;
-  // Velocity tick: drift you can see, trailing opposite the motion.
   const speed = Math.sqrt(ship.vx * ship.vx + ship.vy * ship.vy);
-  if (speed > 8) {
-    ctx.strokeStyle = 'rgba(233, 242, 243, 0.5)';
-    ctx.lineWidth = 2;
+  const ridingLane = state.laneProximity < 26;
+  // Speed streaks: air rushing past the hull. Longer and brighter inside
+  // an echo lane, where the current itself is carrying the ship.
+  if (speed > 36) {
+    const ux = ship.vx / speed;
+    const uy = ship.vy / speed;
+    const px = -uy;
+    const py = ux;
+    const stretch = Math.min(1.7, speed / 110) * (ridingLane ? 1.25 : 1);
+    const streaks = [
+      { off: -30, len: 40, alpha: 0.34 },
+      { off: -17, len: 62, alpha: 0.55 },
+      { off: 17, len: 56, alpha: 0.5 },
+      { off: 30, len: 36, alpha: 0.3 },
+    ];
+    for (const streak of streaks) {
+      const headX = ship.x - ux * 26 + px * streak.off;
+      const headY = ship.y - uy * 26 + py * streak.off;
+      ctx.strokeStyle = 'rgba(207, 232, 255, ' + streak.alpha + ')';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(headX, headY);
+      ctx.lineTo(headX - ux * streak.len * stretch, headY - uy * streak.len * stretch);
+      ctx.stroke();
+    }
+    // Velocity tick: drift you can see, trailing opposite the motion.
+    ctx.strokeStyle = 'rgba(233, 242, 243, 0.65)';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(ship.x - (ship.vx / speed) * 14, ship.y - (ship.vy / speed) * 14);
-    ctx.lineTo(ship.x - (ship.vx / speed) * (14 + speed * 0.22), ship.y - (ship.vy / speed) * (14 + speed * 0.22));
+    ctx.moveTo(ship.x - ux * 20, ship.y - uy * 20);
+    ctx.lineTo(ship.x - ux * (20 + speed * 0.3), ship.y - uy * (20 + speed * 0.3));
     ctx.stroke();
   }
-  // A soft cyan halo keeps the ship findable at a glance, even shrunk.
-  const glow = ctx.createRadialGradient(ship.x, ship.y, 2, ship.x, ship.y, 48);
-  glow.addColorStop(0, 'rgba(101, 230, 224, 0.32)');
+  // A strong cyan halo makes the ship the first thing the eye lands on.
+  const glow = ctx.createRadialGradient(ship.x, ship.y, 2, ship.x, ship.y, 78);
+  glow.addColorStop(0, 'rgba(101, 230, 224, 0.4)');
+  glow.addColorStop(0.55, 'rgba(101, 230, 224, 0.16)');
   glow.addColorStop(1, 'rgba(101, 230, 224, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(ship.x - 48, ship.y - 48, 96, 96);
+  ctx.fillRect(ship.x - 78, ship.y - 78, 156, 156);
   ctx.save();
   ctx.translate(ship.x, ship.y);
   ctx.rotate(ship.angle);
-  ctx.scale(2.05, 2.05);
-  // Double plume while thrusting.
+  ctx.scale(3.3, 3.3);
+  // Boost plume while thrusting: a long outer flame, a bright inner core,
+  // and a hot engine glow — thrust you can read in a still frame.
   if (ship.thrusting) {
-    const flicker = 13 + Math.sin(state.time * 34) * 3.5;
-    ctx.fillStyle = PALETTE.plume;
+    const flicker = 10 + Math.sin(state.time * 34) * 3;
+    const boost = ridingLane ? 7 : 0;
+    ctx.fillStyle = 'rgba(255, 120, 70, 0.55)';
     for (const offsetY of [-6, 6]) {
       ctx.beginPath();
-      ctx.moveTo(-11, offsetY - 3.4);
-      ctx.lineTo(-11 - flicker - 9, offsetY);
-      ctx.lineTo(-11, offsetY + 3.4);
+      ctx.moveTo(-11, offsetY - 4.6);
+      ctx.lineTo(-11 - 22 - flicker - boost, offsetY);
+      ctx.lineTo(-11, offsetY + 4.6);
       ctx.closePath();
       ctx.fill();
     }
+    ctx.fillStyle = PALETTE.plume;
+    for (const offsetY of [-6, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(-11, offsetY - 3.2);
+      ctx.lineTo(-11 - 14 - flicker - boost, offsetY);
+      ctx.lineTo(-11, offsetY + 3.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fff3d6';
+    for (const offsetY of [-6, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(-11, offsetY - 1.7);
+      ctx.lineTo(-11 - 7 - flicker * 0.5, offsetY);
+      ctx.lineTo(-11, offsetY + 1.7);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const engineGlow = ctx.createRadialGradient(-11, 0, 0.5, -11, 0, 8);
+    engineGlow.addColorStop(0, 'rgba(255, 227, 179, 0.95)');
+    engineGlow.addColorStop(1, 'rgba(255, 184, 107, 0)');
+    ctx.fillStyle = engineGlow;
+    ctx.fillRect(-19, -8, 16, 16);
     ctx.fillStyle = '#ffe3b3';
     ctx.beginPath();
-    ctx.arc(-11, 0, 4.4, 0, Math.PI * 2);
+    ctx.arc(-11, 0, 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
   // Tuning-fork hull: two tapered prongs forward, narrow spine, cyan core.
@@ -586,7 +731,25 @@ export function drawSurveyShip(ctx, state) {
   ctx.arc(1, 0, 3.6, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  drawMapLabel(ctx, 'MOTH', ship.x - 50, ship.y, 15, PALETTE.shipCore, 'center');
+  // The name tag parks clear of plume, trail, banner and discs: behind
+  // and north of the hull by preference, forward-north when a world sits
+  // astern, south when the banner owns the top strip.
+  if (speed > 8) {
+    const ux = ship.vx / speed;
+    const uy = ship.vy / speed;
+    let perpX = -uy;
+    let perpY = ux;
+    if (perpY > 0) { perpX = -perpX; perpY = -perpY; }
+    const candidates = [
+      { x: ship.x - ux * 92 + perpX * 36, y: ship.y - uy * 92 + perpY * 36 },
+      { x: ship.x + ux * 30 + perpX * 60, y: ship.y + uy * 30 + perpY * 60 },
+      { x: ship.x - perpX * 84 + ux * 6, y: ship.y - perpY * 84 + uy * 6 },
+    ];
+    const tag = candidates.find((c) => c.y >= 96 && state.sites.every((s) => Math.hypot(c.x - s.x, c.y - s.y) > 95)) || candidates[2];
+    drawMapLabel(ctx, 'MOTH', tag.x, tag.y, 16, PALETTE.shipCore, 'center', 1);
+  } else {
+    drawMapLabel(ctx, 'MOTH', ship.x, ship.y - 56, 16, PALETTE.shipCore, 'center', 1);
+  }
 }
 
 export function drawParticles(ctx, state) {
@@ -621,7 +784,10 @@ export function drawDiscoveryBanner(ctx, state) {
 
 // A label on a dark pill: route prices stay readable where they cross
 // planet names, the way chart annotations sit on top of the chart.
-export function drawPillLabel(ctx, text, x, y, size, color) {
+// Alpha sets the pill's rank in the chart hierarchy.
+export function drawPillLabel(ctx, text, x, y, size, color, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha === undefined ? 1 : alpha;
   ctx.font = 'bold ' + size + 'px "Segoe UI", Arial, sans-serif';
   const w = ctx.measureText(text).width + 18;
   const h = size + 11;
@@ -634,9 +800,12 @@ export function drawPillLabel(ctx, text, x, y, size, color) {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = color;
   ctx.fillText(text, x, y + 1);
+  ctx.restore();
 }
 
-export function drawMapLabel(ctx, text, x, y, size, color, align) {
+export function drawMapLabel(ctx, text, x, y, size, color, align, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha === undefined ? 1 : alpha;
   ctx.font = 'bold ' + size + 'px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = align || 'left';
   ctx.textBaseline = 'middle';
@@ -645,6 +814,7 @@ export function drawMapLabel(ctx, text, x, y, size, color, align) {
   ctx.strokeText(text, x, y);
   ctx.fillStyle = color;
   ctx.fillText(text, x, y);
+  ctx.restore();
 }
 
 // The discovery landing: tone-coloured rings bursting off a world whose
@@ -670,7 +840,7 @@ export function drawDiscoveryPulse(ctx, state) {
 }
 
 // The drift trail: where the ship has been, fading astern, so speed and
-// heading read in a still frame. Long trail, fast ship; stub, slow one.
+// heading read in a still frame. Long bright trail, fast ship; stub, slow.
 export function drawShipTrail(ctx, state) {
   const trail = state.trail;
   if (!trail || trail.length < 2) return;
@@ -678,18 +848,18 @@ export function drawShipTrail(ctx, state) {
     const a = trail[i - 1];
     const b = trail[i];
     const fade = i / trail.length;
-    ctx.strokeStyle = 'rgba(101, 230, 224, ' + (0.08 + fade * 0.4) + ')';
-    ctx.lineWidth = 1 + fade * 2.2;
+    ctx.strokeStyle = 'rgba(101, 230, 224, ' + (0.14 + fade * 0.62) + ')';
+    ctx.lineWidth = 1.4 + fade * 3.4;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
   }
-  for (let i = 0; i < trail.length; i += 3) {
+  for (let i = 0; i < trail.length; i += 2) {
     const fade = i / trail.length;
-    ctx.fillStyle = 'rgba(190, 255, 235, ' + (0.15 + fade * 0.5) + ')';
+    ctx.fillStyle = 'rgba(190, 255, 235, ' + (0.2 + fade * 0.62) + ')';
     ctx.beginPath();
-    ctx.arc(trail[i].x, trail[i].y, 1.4 + fade * 1.8, 0, Math.PI * 2);
+    ctx.arc(trail[i].x, trail[i].y, 1.8 + fade * 2.4, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -717,17 +887,19 @@ export function drawContractMarkers(ctx, state) {
       // The pill rides beside the diamond, on the side away from the
       // planet's name: west for eastern targets, east for western ones.
       const pillX = target.x > 450 ? cx - 54 : cx + 54;
-      drawPillLabel(ctx, 'DELIVER', pillX, cy, 12, PALETTE.route);
+      drawPillLabel(ctx, 'DELIVER', pillX, cy, 11, PALETTE.route, 0.55);
     } else if (contract.kind === 'race' && !target.recorded && !target.swallowed) {
       const pulse = 1 + 0.08 * Math.sin(state.time * 4);
-      ctx.strokeStyle = PALETTE.danger;
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(255, 107, 114, 0.75)';
+      ctx.lineWidth = 2;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
       ctx.arc(target.x, target.y, (target.radius + 14) * pulse, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      drawMapLabel(ctx, 'BEFORE NOISE', target.x + 24, target.y + target.radius + 62, 12, PALETTE.danger, 'center');
+      // East of the disc, under the scan percent: the race stakes without
+      // crowding the focal pair or the southern labels.
+      drawMapLabel(ctx, 'BEFORE NOISE', target.x + target.radius + 78, target.y + 58, 11.5, PALETTE.danger, 'center', 0.65);
     }
   }
 }
@@ -736,11 +908,13 @@ export function renderMap(ctx, state) {
   drawMapBackdrop(ctx, state);
   drawGravityWells(ctx, state);
   drawEchoLanes(ctx, state);
-  drawPlottedCourse(ctx, state);
   drawMineBelt(ctx, state);
   drawFuelCaches(ctx, state);
   drawHomeBeacon(ctx, state);
   drawWorlds(ctx, state);
+  // Chart annotations sit on top of the worlds they annotate.
+  drawLaneLabels(ctx, state);
+  drawPlottedCourse(ctx, state);
   drawContractMarkers(ctx, state);
   drawDiscoveryPulse(ctx, state);
   drawDissonanceFront(ctx, state);
