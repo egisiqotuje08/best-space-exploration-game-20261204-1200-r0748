@@ -1,8 +1,10 @@
 // scan-pulse.js — the scan that answers. A scan takes time, costs fuel,
 // and only holds while the pilot stays in range, so recording a harmonic
-// is a small act of commitment, not a button tap.
+// is a small act of commitment, not a button tap. The Long-Ear Array
+// stretches the range and quickens the resonance.
 
 import { distanceBetween, findSiteById } from './world-star-map.js';
+import { scanRange, scanDuration } from './upgrades.js';
 
 export const SCAN = {
   range: 170,
@@ -16,7 +18,7 @@ export function createScanState() {
 }
 
 export function siteInScanRange(state, site) {
-  return distanceBetween(state.ship.x, state.ship.y, site.x, site.y) <= SCAN.range;
+  return distanceBetween(state.ship.x, state.ship.y, site.x, site.y) <= scanRange(state);
 }
 
 export function canStartScan(state, site) {
@@ -50,7 +52,7 @@ export function updateHarmonicScan(state, dt) {
   }
   if (siteInScanRange(state, site)) {
     scan.outTimer = 0;
-    scan.progress += dt / SCAN.duration;
+    scan.progress += dt / scanDuration(state);
     if (scan.progress >= 1) {
       scan.active = false;
       scan.progress = 0;
@@ -79,7 +81,7 @@ export function nearestScannableSite(state) {
   for (const site of state.sites) {
     if (site.recorded || site.swallowed) continue;
     const d = distanceBetween(state.ship.x, state.ship.y, site.x, site.y);
-    if (d <= SCAN.range && d < bestDist) {
+    if (d <= scanRange(state) && d < bestDist) {
       best = site;
       bestDist = d;
     }

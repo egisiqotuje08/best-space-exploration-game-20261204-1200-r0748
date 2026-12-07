@@ -1,8 +1,13 @@
 // route-planner.js — plotting a course is a decision, so the planner shows
-// its price: a dashed course line, a fuel estimate, and a bent waypoint
-// when the straight line crosses the charted mine belt.
+// its price: a dashed course line, a fuel estimate, the echo-lane toll
+// when the cheap line is taken, and a bent waypoint when the straight
+// line crosses the charted mine belt. The Cantus Drive discount and the
+// market toll are priced in, so the number on the pill is the number
+// the tanks will feel.
 
 import { HOME_BEACON, distanceBetween, findSiteById } from './world-star-map.js';
+import { courseFuelFactor } from './upgrades.js';
+import { laneToll } from './market.js';
 
 // Fuel price of one pixel of honest flying: burn rate over cruise speed,
 // with headroom for accelerating out and braking in.
@@ -90,21 +95,35 @@ export function plotCourseToSite(state, target) {
     });
   }
   points.push({ x: target.x, y: target.y });
-  return { targetId: target.id, points, fuelEstimate: estimateRouteFuel(state, points) };
+  const priced = estimateRouteFuel(state, points);
+  return { targetId: target.id, points, fuelEstimate: priced, toll: routeToll(state, points) };
+}
+
+// The toll this course will pay: charged when a leg rides an open lane
+// and the purse can cover it. Broke pilots get no discount and no toll.
+export function routeToll(state, points) {
+  if (state.salvage < laneToll(state)) return 0;
+  for (let i = 1; i < points.length; i++) {
+    const midX = (points[i - 1].x + points[i].x) / 2;
+    const midY = (points[i - 1].y + points[i].y) / 2;
+    if (distanceToNearestLane(state, midX, midY) < 30) return laneToll(state);
+  }
+  return 0;
 }
 
 export function estimateRouteFuel(state, points) {
   let total = 0;
+  const tollAffordable = state.salvage >= laneToll(state);
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
     const leg = distanceBetween(a.x, a.y, b.x, b.y);
     const midX = (a.x + b.x) / 2;
     const midY = (a.y + b.y) / 2;
-    const laneDiscount = distanceToNearestLane(state, midX, midY) < 30 ? 0.55 : 1;
+    const laneDiscount = tollAffordable && distanceToNearestLane(state, midX, midY) < 30 ? 0.55 : 1;
     total += leg * FUEL_PER_PIXEL * laneDiscount;
   }
-  return Math.max(1, Math.round(total));
+  return Math.max(1, Math.round(total * courseFuelFactor(state)));
 }
 
 export function routeLength(points) {

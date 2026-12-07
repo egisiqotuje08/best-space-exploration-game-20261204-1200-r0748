@@ -3,6 +3,7 @@
 // remind a pilot the worlds are solid.
 
 import { MAP_WIDTH, MAP_HEIGHT, distanceBetween } from './world-star-map.js';
+import { courseFuelFactor } from './upgrades.js';
 
 export const SHIP = {
   thrustAccel: 98,          // px/s^2 while a thruster key is held
@@ -42,7 +43,8 @@ export function stepShipFlight(state, thrustVector, dt) {
 
   ship.thrusting = false;
   if ((thrustVector.x !== 0 || thrustVector.y !== 0) && state.fuel > 0) {
-    const burn = SHIP.fuelBurnPerSecond * (inLane ? SHIP.laneFuelFactor : 1) * dt;
+    // The Cantus Drive sips where the stock drive gulps: −20% burn.
+    const burn = SHIP.fuelBurnPerSecond * (inLane ? SHIP.laneFuelFactor : 1) * courseFuelFactor(state) * dt;
     state.fuel = Math.max(0, state.fuel - burn);
     ship.vx += thrustVector.x * SHIP.thrustAccel * dt;
     ship.vy += thrustVector.y * SHIP.thrustAccel * dt;

@@ -7,8 +7,12 @@
 A space exploration survey flown against a wall of noise. Ten silent worlds each hold a
 harmonic tone; record any five, then dock at the Home Beacon before the Dissonance front
 eats the system from the east. Thrust burns fuel and drift is free, gravity wells bend a
-course, echo lanes halve the burn, and every recorded tone changes the map — a lane opens,
-a mine belt is charted, a fuel cache is marked, the front timetable resolves. Built for
+course, echo lanes halve the burn for a salvage toll, and every recorded tone changes the
+map — a lane opens, a mine belt is charted, a fuel cache is marked, the front timetable
+resolves. Around that core sits a small economy: a contract board (deliveries, charting,
+races against the noise) pays salvage, the Choir Market reprices cache yields, lane tolls
+and home fuel every half minute, and the Choirworks sells four permanent fittings — a
+cheaper drive, a longer scan ear, mine-proof plating, and a cache scoop. Built for
 the make.fun bounty [Make the best space exploration game](https://make.fun/bounty/best-space-exploration-game-20261204-1200).
 
 ## Play
@@ -27,8 +31,9 @@ with no network requests and no build step; all sound is synthesised with WebAud
 ## Layout
 
 - `game/` — the playable game: `index.html`, `style.css`, and ES modules under `game/src/`
-  split by job (star map, ship flight, route planner, scan pulse, discoveries, the
-  Dissonance front, map rendering, HUD panels, input, sound, screenshot staging, main loop).
+  split by job (star map, ship flight, route planner, scan pulse, discoveries, contracts,
+  market, upgrades, the Dissonance front, map rendering, HUD panels, input, sound,
+  screenshot staging, main loop).
 - `screenshots/` — four renders of the game taken by its maker; the first is the cover.
 - `main.ts` — the entry program: copies `game/` and `screenshots/` to the output
   directory and writes `dossier.json` with the vendored make.fun library.
@@ -36,7 +41,8 @@ with no network requests and no build step; all sound is synthesised with WebAud
 
 Run the hand-in locally with `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts`.
 The game also carries a scripted self-test: open `index.html?test=1` and it drives the
-real simulation through thrust, scanning, discovery, route-bending and docking.
+real simulation through thrust, scanning, discovery, route-bending, contracts, the market,
+upgrades and docking (17 checks).
 
 ## License
 

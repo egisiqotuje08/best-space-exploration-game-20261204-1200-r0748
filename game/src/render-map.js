@@ -7,6 +7,9 @@ import { pointOnLane, laneEndpoints } from './route-planner.js';
 import { SCAN } from './scan-pulse.js';
 import { siteSwallowEta, formatClock, FRONT } from './dissonance-front.js';
 import { siteToneIsNamed } from './discoveries.js';
+import { marketQuotes } from './market.js';
+import { cacheBonus, scanRange } from './upgrades.js';
+import { contractTargetSite } from './contracts.js';
 
 export const PALETTE = {
   space: '#07111f',
@@ -118,16 +121,19 @@ export function drawEchoLanes(ctx, state) {
     const mid = pointOnLane(state, lane, 0.5);
     const ahead = pointOnLane(state, lane, 0.54);
     const tangent = Math.atan2(ahead.y - mid.y, ahead.x - mid.x);
-    let offX = -Math.sin(tangent) * 26;
-    let offY = Math.cos(tangent) * 26;
-    if (offY < 0) { offX = -offX; offY = -offY; }
-    // Keep the label clear of the ship and its name tag: flip sides when
-    // the southern spot crowds the hull.
+    let offX = -Math.sin(tangent) * 40;
+    let offY = Math.cos(tangent) * 40;
+    if (offY > 0) { offX = -offX; offY = -offY; }
+    // North of the curve is the quiet side of this chart: planet names sit
+    // just above their worlds, so the toll label rides higher still. Flip
+    // south when the ship crowds the northern spot, or when a world's own
+    // labels (name above, tone below) already live there.
     const ship = state.ship;
-    const southDist = Math.hypot(mid.x + offX - ship.x, mid.y + offY - ship.y);
-    const northDist = Math.hypot(mid.x - offX - ship.x, mid.y - offY - ship.y);
-    if (southDist < 95 && northDist > southDist) { offX = -offX; offY = -offY; }
-    drawMapLabel(ctx, 'ECHO LANE', mid.x + offX, mid.y + offY, 13.5, PALETTE.lane, 'center');
+    const northDist = Math.hypot(mid.x + offX - ship.x, mid.y + offY - ship.y);
+    const southDist = Math.hypot(mid.x - offX - ship.x, mid.y - offY - ship.y);
+    const labelCrowded = state.sites.some((s) => Math.hypot(mid.x + offX - s.x, mid.y + offY - s.y) < 90);
+    if ((northDist < 95 && southDist > northDist) || labelCrowded) { offX = -offX; offY = -offY; }
+    drawMapLabel(ctx, 'ECHO LANE · TOLL ◆' + marketQuotes(state).toll.now, mid.x + offX, mid.y + offY, 13.5, PALETTE.lane, 'center');
     void from; void to;
   }
 }
@@ -149,18 +155,21 @@ export function drawPlottedCourse(ctx, state) {
     ctx.beginPath();
     ctx.arc(point.x, point.y, 6, 0, Math.PI * 2);
     ctx.fill();
-    drawPillLabel(ctx, 'BENDS AROUND MINES', point.x + 62, point.y + 20, 13.5, PALETTE.route);
+    drawPillLabel(ctx, 'BENDS AROUND MINES', point.x + 84, point.y + 34, 13.5, PALETTE.route);
   }
   const legStart = route.points[0];
   const legEnd = route.points[1];
   const legDx = legEnd.x - legStart.x;
   const legDy = legEnd.y - legStart.y;
   const legLen = Math.sqrt(legDx * legDx + legDy * legDy) || 1;
-  // Price label sits beside the line on its southern side, clear of the ship.
-  let normalX = (-legDy / legLen) * 34;
-  let normalY = (legDx / legLen) * 34;
+  // Price label sits beside the line on its southern side. On a long leg
+  // it rides further along and further out, clear of the ship sprite at
+  // the leg's start and of the target's ring at its end.
+  const normalScale = legLen < 150 ? 34 : 52;
+  let normalX = (-legDy / legLen) * normalScale;
+  let normalY = (legDx / legLen) * normalScale;
   if (normalY < 0) { normalX = -normalX; normalY = -normalY; }
-  const fraction = legLen < 150 ? 0.3 : 0.55;
+  const fraction = legLen < 150 ? 0.3 : 0.72;
   let labelX = legStart.x + legDx * fraction + normalX;
   let labelY = legStart.y + legDy * fraction + normalY;
   // On a bent course the price belongs at the bend, where the decision is.
@@ -170,14 +179,15 @@ export function drawPlottedCourse(ctx, state) {
     labelY = bend.y - 36;
   } else if (route.points.length > 3) {
     // A long multi-point course (riding an echo lane home) prices itself
-    // mid-route, clear of the ship at the far end.
-    const midPoint = route.points[Math.floor(route.points.length / 2)];
-    labelX = midPoint.x;
-    labelY = midPoint.y + 30;
+    // near the home end, north of the line where the chart is quiet.
+    const nearHomePoint = route.points[route.points.length - 2];
+    labelX = nearHomePoint.x;
+    labelY = nearHomePoint.y - 56;
   }
-  const priceText = route.wasEstimate
+  const tollText = route.toll ? ' · TOLL ◆' + route.toll : '';
+  const priceText = (route.wasEstimate
     ? 'COURSE ≈' + route.fuelEstimate + ' FUEL (WAS ' + route.wasEstimate + ')'
-    : 'COURSE ≈' + route.fuelEstimate + ' FUEL';
+    : 'COURSE ≈' + route.fuelEstimate + ' FUEL') + tollText;
   drawPillLabel(ctx, priceText, labelX, labelY, 16.5, PALETTE.route);
 }
 
@@ -217,7 +227,9 @@ export function drawFuelCaches(ctx, state) {
     ctx.strokeRect(cache.x - 8, cache.y - 11, 16, 22);
     ctx.fillStyle = PALETTE.good;
     ctx.fillRect(cache.x - 4, cache.y - 15, 8, 4);
-    drawMapLabel(ctx, 'FUEL +30', cache.x, cache.y - 26, 15, PALETTE.good, 'center');
+    const quotes = marketQuotes(state);
+    const bonus = cacheBonus(state);
+    drawPillLabel(ctx, 'CACHE +' + (quotes.cache.now + bonus) + ' (WAS +' + (quotes.cache.was + bonus) + ')', cache.x, cache.y - 38, 13.5, PALETTE.good);
   }
 }
 
@@ -476,7 +488,7 @@ export function drawScanEffects(ctx, state) {
   ctx.lineWidth = 1.8;
   ctx.setLineDash([5, 7]);
   ctx.beginPath();
-  ctx.arc(ship.x, ship.y, SCAN.range, 0, Math.PI * 2);
+  ctx.arc(ship.x, ship.y, scanRange(state), 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
   if (!state.scan.active) return;
@@ -597,13 +609,13 @@ export function drawDiscoveryBanner(ctx, state) {
   ctx.globalAlpha = alpha;
   ctx.fillStyle = 'rgba(6, 18, 28, 0.82)';
   const w = 500;
-  const x = 100;
-  ctx.fillRect(x, 24, w, 80);
+  const x = 70;
+  ctx.fillRect(x, 14, w, 72);
   ctx.strokeStyle = banner.color;
   ctx.lineWidth = 2.4;
-  ctx.strokeRect(x, 24, w, 80);
-  drawMapLabel(ctx, banner.title, x + w / 2, 56, 30, banner.color, 'center');
-  drawMapLabel(ctx, banner.subtitle, x + w / 2, 85, 16, PALETTE.ink, 'center');
+  ctx.strokeRect(x, 14, w, 72);
+  drawMapLabel(ctx, banner.title, x + w / 2, 42, 30, banner.color, 'center');
+  drawMapLabel(ctx, banner.subtitle, x + w / 2, 68, 16, PALETTE.ink, 'center');
   ctx.restore();
 }
 
@@ -657,6 +669,69 @@ export function drawDiscoveryPulse(ctx, state) {
   ctx.globalAlpha = 1;
 }
 
+// The drift trail: where the ship has been, fading astern, so speed and
+// heading read in a still frame. Long trail, fast ship; stub, slow one.
+export function drawShipTrail(ctx, state) {
+  const trail = state.trail;
+  if (!trail || trail.length < 2) return;
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1];
+    const b = trail[i];
+    const fade = i / trail.length;
+    ctx.strokeStyle = 'rgba(101, 230, 224, ' + (0.08 + fade * 0.4) + ')';
+    ctx.lineWidth = 1 + fade * 2.2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  for (let i = 0; i < trail.length; i += 3) {
+    const fade = i / trail.length;
+    ctx.fillStyle = 'rgba(190, 255, 235, ' + (0.15 + fade * 0.5) + ')';
+    ctx.beginPath();
+    ctx.arc(trail[i].x, trail[i].y, 1.4 + fade * 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Contract markers on the map: a gold diamond over a delivery target, a
+// pulsing red ring on a race target — the board's pull, made visible.
+export function drawContractMarkers(ctx, state) {
+  for (const contract of state.contracts.slots) {
+    if (contract.status !== 'active') continue;
+    const target = contractTargetSite(state, contract);
+    if (!target) continue;
+    if (contract.kind === 'deliver') {
+      const bob = Math.sin(state.time * 2.4) * 3;
+      const cx = target.x - target.radius - 16;
+      const cy = target.y - target.radius - 8 + bob;
+      ctx.strokeStyle = PALETTE.route;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 8);
+      ctx.lineTo(cx + 8, cy);
+      ctx.lineTo(cx, cy + 8);
+      ctx.lineTo(cx - 8, cy);
+      ctx.closePath();
+      ctx.stroke();
+      // The pill rides beside the diamond, on the side away from the
+      // planet's name: west for eastern targets, east for western ones.
+      const pillX = target.x > 450 ? cx - 54 : cx + 54;
+      drawPillLabel(ctx, 'DELIVER', pillX, cy, 12, PALETTE.route);
+    } else if (contract.kind === 'race' && !target.recorded && !target.swallowed) {
+      const pulse = 1 + 0.08 * Math.sin(state.time * 4);
+      ctx.strokeStyle = PALETTE.danger;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, (target.radius + 14) * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawMapLabel(ctx, 'BEFORE NOISE', target.x + 24, target.y + target.radius + 62, 12, PALETTE.danger, 'center');
+    }
+  }
+}
+
 export function renderMap(ctx, state) {
   drawMapBackdrop(ctx, state);
   drawGravityWells(ctx, state);
@@ -666,9 +741,11 @@ export function renderMap(ctx, state) {
   drawFuelCaches(ctx, state);
   drawHomeBeacon(ctx, state);
   drawWorlds(ctx, state);
+  drawContractMarkers(ctx, state);
   drawDiscoveryPulse(ctx, state);
   drawDissonanceFront(ctx, state);
   drawScanEffects(ctx, state);
+  drawShipTrail(ctx, state);
   drawSurveyShip(ctx, state);
   drawParticles(ctx, state);
   drawDiscoveryBanner(ctx, state);
