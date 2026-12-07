@@ -118,9 +118,16 @@ export function drawEchoLanes(ctx, state) {
     const mid = pointOnLane(state, lane, 0.5);
     const ahead = pointOnLane(state, lane, 0.54);
     const tangent = Math.atan2(ahead.y - mid.y, ahead.x - mid.x);
-    const labelX = mid.x - Math.sin(tangent) * 17;
-    const labelY = mid.y + Math.cos(tangent) * 17;
-    drawMapLabel(ctx, 'ECHO LANE', labelX, labelY, 11, PALETTE.lane, 'center');
+    let offX = -Math.sin(tangent) * 26;
+    let offY = Math.cos(tangent) * 26;
+    if (offY < 0) { offX = -offX; offY = -offY; }
+    // Keep the label clear of the ship and its name tag: flip sides when
+    // the southern spot crowds the hull.
+    const ship = state.ship;
+    const southDist = Math.hypot(mid.x + offX - ship.x, mid.y + offY - ship.y);
+    const northDist = Math.hypot(mid.x - offX - ship.x, mid.y - offY - ship.y);
+    if (southDist < 95 && northDist > southDist) { offX = -offX; offY = -offY; }
+    drawMapLabel(ctx, 'ECHO LANE', mid.x + offX, mid.y + offY, 13.5, PALETTE.lane, 'center');
     void from; void to;
   }
 }
@@ -140,9 +147,9 @@ export function drawPlottedCourse(ctx, state) {
     if (!point.waypoint) continue;
     ctx.fillStyle = PALETTE.route;
     ctx.beginPath();
-    ctx.arc(point.x, point.y, 5.5, 0, Math.PI * 2);
+    ctx.arc(point.x, point.y, 6, 0, Math.PI * 2);
     ctx.fill();
-    drawMapLabel(ctx, 'BENDS AROUND MINES', point.x, point.y - 14, 11.5, PALETTE.route, 'center');
+    drawPillLabel(ctx, 'BENDS AROUND MINES', point.x + 62, point.y + 20, 13.5, PALETTE.route);
   }
   const legStart = route.points[0];
   const legEnd = route.points[1];
@@ -153,9 +160,25 @@ export function drawPlottedCourse(ctx, state) {
   let normalX = (-legDy / legLen) * 34;
   let normalY = (legDx / legLen) * 34;
   if (normalY < 0) { normalX = -normalX; normalY = -normalY; }
-  const labelX = legStart.x + legDx * 0.55 + normalX;
-  const labelY = legStart.y + legDy * 0.55 + normalY;
-  drawMapLabel(ctx, 'COURSE ≈' + route.fuelEstimate + ' FUEL', labelX, labelY, 13.5, PALETTE.route, 'center');
+  const fraction = legLen < 150 ? 0.3 : 0.55;
+  let labelX = legStart.x + legDx * fraction + normalX;
+  let labelY = legStart.y + legDy * fraction + normalY;
+  // On a bent course the price belongs at the bend, where the decision is.
+  const bend = route.points.find((p) => p.waypoint);
+  if (bend) {
+    labelX = bend.x;
+    labelY = bend.y - 36;
+  } else if (route.points.length > 3) {
+    // A long multi-point course (riding an echo lane home) prices itself
+    // mid-route, clear of the ship at the far end.
+    const midPoint = route.points[Math.floor(route.points.length / 2)];
+    labelX = midPoint.x;
+    labelY = midPoint.y + 30;
+  }
+  const priceText = route.wasEstimate
+    ? 'COURSE ≈' + route.fuelEstimate + ' FUEL (WAS ' + route.wasEstimate + ')'
+    : 'COURSE ≈' + route.fuelEstimate + ' FUEL';
+  drawPillLabel(ctx, priceText, labelX, labelY, 16.5, PALETTE.route);
 }
 
 export function drawMineBelt(ctx, state) {
@@ -194,7 +217,7 @@ export function drawFuelCaches(ctx, state) {
     ctx.strokeRect(cache.x - 8, cache.y - 11, 16, 22);
     ctx.fillStyle = PALETTE.good;
     ctx.fillRect(cache.x - 4, cache.y - 15, 8, 4);
-    drawMapLabel(ctx, 'FUEL +30', cache.x, cache.y - 24, 12.5, PALETTE.good, 'center');
+    drawMapLabel(ctx, 'FUEL +30', cache.x, cache.y - 26, 15, PALETTE.good, 'center');
   }
 }
 
@@ -224,8 +247,8 @@ export function drawHomeBeacon(ctx, state) {
   ctx.beginPath();
   ctx.arc(home.x, home.y, 4, 0, Math.PI * 2);
   ctx.fill();
-  drawMapLabel(ctx, 'HOME BEACON', home.x + 4, home.y - home.dockRadius - 12, 14, '#ffe9b8', 'center');
-  if (ready) drawMapLabel(ctx, 'DOCK HERE', home.x + 4, home.y + home.dockRadius + 20, 13, PALETTE.good, 'center');
+  drawMapLabel(ctx, 'HOME BEACON', home.x + 4, home.y - home.dockRadius - 14, 17, '#ffe9b8', 'center');
+  if (ready) drawMapLabel(ctx, 'DOCK HERE', home.x + 4, home.y + home.dockRadius + 22, 15, PALETTE.good, 'center');
 }
 
 export function drawWorlds(ctx, state) {
@@ -377,21 +400,23 @@ function drawWorldSurface(ctx, site) {
 }
 
 function drawWorldLabels(ctx, state, site) {
-  const labelY = site.y - site.radius - 12;
-  drawMapLabel(ctx, site.name, site.x, labelY, 16, PALETTE.ink, 'center');
+  const labelY = site.y - site.radius - 22;
+  drawMapLabel(ctx, site.name, site.x, labelY, 21, PALETTE.ink, 'center');
   if (site.swallowed && !site.recorded) {
-    drawMapLabel(ctx, 'SWALLOWED', site.x, site.y + site.radius + 18, 11.5, PALETTE.danger, 'center');
+    drawMapLabel(ctx, 'SWALLOWED', site.x, site.y + site.radius + 20, 15, PALETTE.danger, 'center');
     return;
   }
   if (site.recorded) {
-    drawMapLabel(ctx, 'TONE: ' + site.tone, site.x, site.y + site.radius + 19, 13, site.toneColor, 'center');
+    drawMapLabel(ctx, 'TONE: ' + site.tone, site.x, site.y + site.radius + 21, 17, site.toneColor, 'center');
   } else if (siteToneIsNamed(state, site)) {
-    drawMapLabel(ctx, 'TONE: ' + site.tone + ' ?', site.x, site.y + site.radius + 19, 12.5, site.toneColor, 'center');
-  } else {
-    drawMapLabel(ctx, 'UNRECORDED', site.x, site.y + site.radius + 18, 11.5, PALETTE.muted, 'center');
+    drawMapLabel(ctx, 'TONE: ' + site.tone + ' ?', site.x, site.y + site.radius + 21, 16, site.toneColor, 'center');
+  } else if (site.id !== state.selectedId) {
+    // The selected world's card already says UNRECORDED; skipping the map
+    // label keeps the course price pill clear of it.
+    drawMapLabel(ctx, 'UNRECORDED', site.x, site.y + site.radius + 20, 15, PALETTE.muted, 'center');
   }
   if (state.frontTimetableKnown && !site.recorded) {
-    drawMapLabel(ctx, 'NOISE IN ' + formatClock(siteSwallowEta(state, site)), site.x, site.y + site.radius + 35, 11.5, PALETTE.danger, 'center');
+    drawMapLabel(ctx, 'NOISE IN ' + formatClock(siteSwallowEta(state, site)), site.x, site.y + site.radius + 40, 14, PALETTE.danger, 'center');
   }
 }
 
@@ -479,7 +504,7 @@ export function drawScanEffects(ctx, state) {
   ctx.beginPath();
   ctx.arc(site.x, site.y, site.radius + 16, -Math.PI / 2, -Math.PI / 2 + state.scan.progress * Math.PI * 2);
   ctx.stroke();
-  drawMapLabel(ctx, 'SCANNING ' + Math.round(state.scan.progress * 100) + '%', site.x, site.y - site.radius - 47, 15, PALETTE.scan, 'center');
+  drawMapLabel(ctx, 'SCANNING ' + Math.round(state.scan.progress * 100) + '%', site.x, site.y - site.radius - 52, 18, PALETTE.scan, 'center');
 }
 
 export function drawSurveyShip(ctx, state) {
@@ -495,15 +520,15 @@ export function drawSurveyShip(ctx, state) {
     ctx.stroke();
   }
   // A soft cyan halo keeps the ship findable at a glance, even shrunk.
-  const glow = ctx.createRadialGradient(ship.x, ship.y, 2, ship.x, ship.y, 34);
-  glow.addColorStop(0, 'rgba(101, 230, 224, 0.30)');
+  const glow = ctx.createRadialGradient(ship.x, ship.y, 2, ship.x, ship.y, 48);
+  glow.addColorStop(0, 'rgba(101, 230, 224, 0.32)');
   glow.addColorStop(1, 'rgba(101, 230, 224, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(ship.x - 34, ship.y - 34, 68, 68);
+  ctx.fillRect(ship.x - 48, ship.y - 48, 96, 96);
   ctx.save();
   ctx.translate(ship.x, ship.y);
   ctx.rotate(ship.angle);
-  ctx.scale(1.55, 1.55);
+  ctx.scale(2.05, 2.05);
   // Double plume while thrusting.
   if (ship.thrusting) {
     const flicker = 13 + Math.sin(state.time * 34) * 3.5;
@@ -549,7 +574,7 @@ export function drawSurveyShip(ctx, state) {
   ctx.arc(1, 0, 3.6, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  drawMapLabel(ctx, 'MOTH', ship.x, ship.y - 37, 12.5, PALETTE.shipCore, 'center');
+  drawMapLabel(ctx, 'MOTH', ship.x - 50, ship.y, 15, PALETTE.shipCore, 'center');
 }
 
 export function drawParticles(ctx, state) {
@@ -577,9 +602,26 @@ export function drawDiscoveryBanner(ctx, state) {
   ctx.strokeStyle = banner.color;
   ctx.lineWidth = 2.4;
   ctx.strokeRect(x, 24, w, 80);
-  drawMapLabel(ctx, banner.title, x + w / 2, 56, 28, banner.color, 'center');
-  drawMapLabel(ctx, banner.subtitle, x + w / 2, 84, 15, PALETTE.ink, 'center');
+  drawMapLabel(ctx, banner.title, x + w / 2, 56, 30, banner.color, 'center');
+  drawMapLabel(ctx, banner.subtitle, x + w / 2, 85, 16, PALETTE.ink, 'center');
   ctx.restore();
+}
+
+// A label on a dark pill: route prices stay readable where they cross
+// planet names, the way chart annotations sit on top of the chart.
+export function drawPillLabel(ctx, text, x, y, size, color) {
+  ctx.font = 'bold ' + size + 'px "Segoe UI", Arial, sans-serif';
+  const w = ctx.measureText(text).width + 18;
+  const h = size + 11;
+  ctx.fillStyle = 'rgba(6, 18, 28, 0.88)';
+  ctx.fillRect(x - w / 2, y - h / 2, w, h);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y + 1);
 }
 
 export function drawMapLabel(ctx, text, x, y, size, color, align) {
@@ -593,6 +635,28 @@ export function drawMapLabel(ctx, text, x, y, size, color, align) {
   ctx.fillText(text, x, y);
 }
 
+// The discovery landing: tone-coloured rings bursting off a world whose
+// harmonic was just recorded, so the find reads in a still frame.
+export function drawDiscoveryPulse(ctx, state) {
+  const pulse = state.discoveryPulse;
+  if (!pulse || state.time > pulse.until) return;
+  ctx.strokeStyle = pulse.color;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.arc(pulse.x, pulse.y, pulse.radius + 20, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 0.5;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(pulse.x, pulse.y, pulse.radius + 40, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 0.25;
+  ctx.beginPath();
+  ctx.arc(pulse.x, pulse.y, pulse.radius + 62, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
 export function renderMap(ctx, state) {
   drawMapBackdrop(ctx, state);
   drawGravityWells(ctx, state);
@@ -602,6 +666,7 @@ export function renderMap(ctx, state) {
   drawFuelCaches(ctx, state);
   drawHomeBeacon(ctx, state);
   drawWorlds(ctx, state);
+  drawDiscoveryPulse(ctx, state);
   drawDissonanceFront(ctx, state);
   drawScanEffects(ctx, state);
   drawSurveyShip(ctx, state);

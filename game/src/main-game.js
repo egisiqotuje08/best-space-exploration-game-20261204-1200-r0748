@@ -12,7 +12,7 @@ import { createScanState, beginHarmonicScan, updateHarmonicScan, nearestScannabl
 import { recordHarmonic, collectTouchedCaches, HARMONICS_TO_WIN, selectedSite } from './discoveries.js';
 import { createFrontState, advanceDissonanceFront, swallowPassedSites, applyNoiseBandDamage } from './dissonance-front.js';
 import { renderMap } from './render-map.js';
-import { drawSidePanel, drawTitleScreen, drawEndScreen } from './hud-panels.js';
+import { drawSidePanel, drawTitleScreen, drawEndScreen, PANEL_BUTTONS } from './hud-panels.js';
 import { createInputState, bindKeyboardAndMouse, readThrustVector, pickSiteAtPoint, cycleSelectedSite, consumeOneShotInputs } from './input-controls.js';
 import {
   createSoundBank, unlockAudio, playThrustHum, playScanRise, playScanLost,
@@ -42,9 +42,10 @@ export function createGameState() {
     frontTimetableKnown: false,
     allTonesNamed: false,
     laneProximity: Infinity,
-    log: [{ tag: 'SHIP', text: 'MOTH awake. Five tones, then home.' }],
+    log: [{ tag: 'SHIP', text: 'MOTH awake. Five tones, then home.', at: 0 }],
     particles: [],
     banner: null,
+    discoveryPulse: null,
     endReason: '',
     noiseWarnAt: 0,
     dockHintShown: false,
@@ -53,7 +54,7 @@ export function createGameState() {
 }
 
 export function pushLog(state, tag, text) {
-  state.log.push({ tag, text });
+  state.log.push({ tag, text, at: state.time });
   if (state.log.length > 40) state.log.splice(0, state.log.length - 40);
 }
 
@@ -105,6 +106,7 @@ function finishScan(state, sound) {
   const lines = recordHarmonic(state, site);
   for (const line of lines) pushLog(state, line.tag, line.text);
   burstParticles(state, site.x, site.y, site.toneColor, 22);
+  state.discoveryPulse = { x: site.x, y: site.y, radius: site.radius, color: site.toneColor, until: state.time + 1.8 };
   playHarmonicChord(sound);
   if (state.harmonics.length >= HARMONICS_TO_WIN) {
     showBanner(state, site.tone + ' RECORDED', 'Five harmonics aboard — dock at the Home Beacon.', site.toneColor);
@@ -322,8 +324,17 @@ export function startQuietChoir() {
         if (input.keys.size > 0) unlockAudio(sound);
         if (shots.clickedPoint) {
           unlockAudio(sound);
-          const site = pickSiteAtPoint(state, shots.clickedPoint);
-          if (site) selectSiteAndPlot(state, site);
+          const point = shots.clickedPoint;
+          const inButton = (b) => point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h;
+          if (inButton(PANEL_BUTTONS.scan)) {
+            tryStartScan(state, sound);
+          } else if (inButton(PANEL_BUTTONS.next)) {
+            const next = cycleSelectedSite(state);
+            if (next) selectSiteAndPlot(state, next);
+          } else {
+            const site = pickSiteAtPoint(state, point);
+            if (site) selectSiteAndPlot(state, site);
+          }
         }
         if (shots.cyclePressed) {
           const next = cycleSelectedSite(state);

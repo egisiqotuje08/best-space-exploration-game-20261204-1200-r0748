@@ -17,6 +17,13 @@ const PANEL = {
   width: 344,
 };
 
+// Clickable console buttons (the keyboard does the same jobs: SPACE scans,
+// TAB cycles worlds). Exported so the input layer can hit-test clicks.
+export const PANEL_BUTTONS = {
+  scan: { x: PANEL_X + 30, y: 484, w: 196, h: 26 },
+  next: { x: PANEL_X + 234, y: 484, w: 128, h: 26 },
+};
+
 export function drawSidePanel(ctx, state) {
   ctx.fillStyle = PANEL.bg;
   ctx.fillRect(PANEL_X, 0, 1280 - PANEL_X, CANVAS_HEIGHT);
@@ -42,34 +49,32 @@ function panelText(ctx, text, x, y, size, color, align, bold) {
 }
 
 export function drawPanelTitle(ctx) {
-  panelText(ctx, 'THE QUIET CHOIR', PANEL.x, 30, 29, PALETTE.ink, 'left', true);
-  panelText(ctx, 'SURVEY VESSEL MOTH // SYSTEM 04', PANEL.x, 56, 12.5, PALETTE.muted, 'left', false);
+  panelText(ctx, 'THE QUIET CHOIR', PANEL.x, 30, 32, PALETTE.ink, 'left', true);
+  panelText(ctx, 'SURVEY VESSEL MOTH // SYSTEM 04', PANEL.x, 56, 13.5, PALETTE.muted, 'left', false);
 }
 
 export function drawObjectiveBanner(ctx, state) {
-  const y = 74;
+  const y = 70;
   ctx.fillStyle = PANEL.inset;
-  ctx.fillRect(PANEL.x, y, PANEL.width, 58);
+  ctx.fillRect(PANEL.x, y, PANEL.width, 44);
   ctx.strokeStyle = PALETTE.route;
   ctx.lineWidth = 1.8;
-  ctx.strokeRect(PANEL.x, y, PANEL.width, 58);
+  ctx.strokeRect(PANEL.x, y, PANEL.width, 44);
   const remaining = HARMONICS_TO_WIN - state.harmonics.length;
   if (remaining > 0) {
-    panelText(ctx, 'RECORD ' + HARMONICS_TO_WIN + ' HARMONICS. RETURN HOME', PANEL.x + 12, y + 19, 15.5, '#ffe9b8', 'left', true);
-    panelText(ctx, 'BEFORE THE NOISE TAKES THE SYSTEM.', PANEL.x + 12, y + 41, 15.5, '#ffe9b8', 'left', true);
+    panelText(ctx, 'RECORD 5 HARMONICS — DOCK HOME', PANEL.x + PANEL.width / 2, y + 22, 17.5, '#ffe9b8', 'center', true);
   } else {
-    panelText(ctx, '5 HARMONICS RECORDED —', PANEL.x + 12, y + 19, 17, PALETTE.good, 'left', true);
-    panelText(ctx, 'DOCK AT THE HOME BEACON NOW.', PANEL.x + 12, y + 41, 17, PALETTE.good, 'left', true);
+    panelText(ctx, '5 HARMONICS — DOCK AT HOME NOW', PANEL.x + PANEL.width / 2, y + 22, 17.5, PALETTE.good, 'center', true);
   }
 }
 
 export function drawHarmonicsRow(ctx, state) {
-  const y = 158;
-  panelText(ctx, 'HARMONICS', PANEL.x, y, 14, PALETTE.muted, 'left', true);
-  panelText(ctx, state.harmonics.length + ' / ' + HARMONICS_TO_WIN, PANEL.x + PANEL.width, y, 26, PALETTE.ink, 'right', true);
+  const y = 138;
+  panelText(ctx, 'HARMONICS', PANEL.x, y, 16, PALETTE.muted, 'left', true);
+  panelText(ctx, state.harmonics.length + ' / ' + HARMONICS_TO_WIN, PANEL.x + PANEL.width, y, 30, PALETTE.ink, 'right', true);
   for (let i = 0; i < HARMONICS_TO_WIN; i++) {
     const cx = PANEL.x + 16 + i * 40;
-    const cy = y + 30;
+    const cy = y + 28;
     const tone = state.harmonics[i];
     const site = tone ? state.sites.find((s) => s.tone === tone) : null;
     ctx.strokeStyle = site ? site.toneColor : '#3d5a6e';
@@ -85,10 +90,10 @@ export function drawHarmonicsRow(ctx, state) {
     }
   }
   if (state.harmonics.length === 0) {
-    panelText(ctx, 'none recorded yet', PANEL.x, y + 56, 12.5, PALETTE.muted, 'left', false);
+    panelText(ctx, 'none recorded yet', PANEL.x, y + 54, 14, PALETTE.muted, 'left', false);
   } else {
     // Tone names wrap onto a second line rather than running off the panel.
-    ctx.font = '12px "Segoe UI", Arial, sans-serif';
+    ctx.font = '14px "Segoe UI", Arial, sans-serif';
     const lines = [];
     let current = '';
     for (const tone of state.harmonics) {
@@ -102,19 +107,19 @@ export function drawHarmonicsRow(ctx, state) {
     }
     if (current) lines.push(current);
     lines.slice(0, 2).forEach((line, i) => {
-      panelText(ctx, line, PANEL.x, y + 56 + i * 16, 12, PALETTE.muted, 'left', false);
+      panelText(ctx, line, PANEL.x, y + 54 + i * 17, 14, PALETTE.muted, 'left', false);
     });
   }
 }
 
 export function drawResourceBars(ctx, state) {
-  drawOneBar(ctx, 'FUEL', state.fuel, 252, state.fuel <= 22 ? PALETTE.danger : PALETTE.route);
-  drawOneBar(ctx, 'HULL', state.hull, 306, state.hull <= 30 ? PALETTE.danger : PALETTE.good);
+  drawOneBar(ctx, 'FUEL', state.fuel, 226, state.fuel <= 22 ? PALETTE.danger : PALETTE.route);
+  drawOneBar(ctx, 'HULL', state.hull, 280, state.hull <= 30 ? PALETTE.danger : PALETTE.good);
 }
 
 function drawOneBar(ctx, label, value, y, color) {
-  panelText(ctx, label, PANEL.x, y, 14, PALETTE.muted, 'left', true);
-  panelText(ctx, String(Math.round(value)), PANEL.x + PANEL.width, y, 27, color, 'right', true);
+  panelText(ctx, label, PANEL.x, y, 16, PALETTE.muted, 'left', true);
+  panelText(ctx, String(Math.round(value)), PANEL.x + PANEL.width, y, 32, color, 'right', true);
   const barY = y + 16;
   ctx.fillStyle = '#0a1622';
   ctx.fillRect(PANEL.x, barY, PANEL.width, 15);
@@ -126,63 +131,90 @@ function drawOneBar(ctx, label, value, y, color) {
 }
 
 export function drawFrontClock(ctx, state) {
-  const y = 366;
+  const y = 332;
   const eta = frontEtaSeconds(state);
   const urgent = eta < 60;
-  panelText(ctx, 'NOISE FRONT REACHES HOME IN', PANEL.x, y, 13.5, PALETTE.muted, 'left', true);
-  panelText(ctx, formatClock(eta), PANEL.x + PANEL.width, y + 2, 31, urgent ? PALETTE.danger : '#ffb3b8', 'right', true);
-  panelText(ctx, 'SURVEY TIME ' + formatClock(state.time) + '   SPEED ' + Math.round(shipSpeed(state.ship)) + ' px/s', PANEL.x, y + 26, 12.5, PALETTE.muted, 'left', false);
+  panelText(ctx, 'NOISE FRONT REACHES HOME IN', PANEL.x, y, 15, PALETTE.muted, 'left', true);
+  panelText(ctx, formatClock(eta), PANEL.x + PANEL.width, y + 2, 34, urgent ? PALETTE.danger : '#ffb3b8', 'right', true);
+  const charted = state.sites.filter((s) => s.recorded).length;
+  const lanesOpen = state.lanes.filter((l) => l.open).length;
+  panelText(ctx, 'TIME ' + formatClock(state.time) + ' · SPEED ' + Math.round(shipSpeed(state.ship)) + ' · WORLDS ' + charted + '/10 · LANES ' + lanesOpen + '/3', PANEL.x, y + 27, 14, PALETTE.muted, 'left', false);
 }
 
 export function drawSelectedCourseCard(ctx, state) {
-  const y = 414;
+  const y = 374;
   ctx.fillStyle = PANEL.inset;
-  ctx.fillRect(PANEL.x, y, PANEL.width, 104);
+  ctx.fillRect(PANEL.x, y, PANEL.width, 140);
   ctx.strokeStyle = PANEL.edge;
   ctx.lineWidth = 1.4;
-  ctx.strokeRect(PANEL.x, y, PANEL.width, 104);
+  ctx.strokeRect(PANEL.x, y, PANEL.width, 140);
   const site = selectedSite(state);
   if (state.scan.active) {
     const scanning = state.sites.find((s) => s.id === state.scan.siteId);
-    panelText(ctx, 'SCANNING ' + (scanning ? scanning.name : ''), PANEL.x + 12, y + 20, 16, PALETTE.scan, 'left', true);
+    panelText(ctx, 'SCANNING ' + (scanning ? scanning.name : ''), PANEL.x + 12, y + 22, 19, PALETTE.scan, 'left', true);
     ctx.fillStyle = '#0a1622';
-    ctx.fillRect(PANEL.x + 12, y + 36, PANEL.width - 24, 13);
+    ctx.fillRect(PANEL.x + 12, y + 40, PANEL.width - 24, 15);
     ctx.fillStyle = PALETTE.scan;
-    ctx.fillRect(PANEL.x + 12, y + 36, ((PANEL.width - 24) * state.scan.progress), 13);
-    panelText(ctx, scanProgressPercent(state) + '% — hold inside the cyan ring', PANEL.x + 12, y + 64, 13.5, PALETTE.ink, 'left', false);
-    panelText(ctx, 'The tone resolves when the arc closes.', PANEL.x + 12, y + 84, 13, PALETTE.muted, 'left', false);
+    ctx.fillRect(PANEL.x + 12, y + 40, ((PANEL.width - 24) * state.scan.progress), 15);
+    panelText(ctx, scanProgressPercent(state) + '% — hold inside the cyan ring', PANEL.x + 12, y + 72, 16, PALETTE.ink, 'left', false);
+    panelText(ctx, 'The tone resolves when the arc closes.', PANEL.x + 12, y + 94, 15, PALETTE.muted, 'left', false);
+    drawConsoleButtons(ctx, state, 'scanning');
     return;
   }
   if (!site && state.route && state.route.targetId === 'home') {
-    panelText(ctx, 'COURSE: HOME BEACON', PANEL.x + 12, y + 20, 16.5, PALETTE.good, 'left', true);
-    panelText(ctx, 'Five harmonics aboard. The choir rides with you.', PANEL.x + 12, y + 44, 13.5, PALETTE.ink, 'left', false);
-    panelText(ctx, 'Course about ' + state.route.fuelEstimate + ' fuel — tanks hold ' + Math.round(state.fuel) + '.', PANEL.x + 12, y + 64, 13.5, PALETTE.ink, 'left', false);
-    panelText(ctx, 'Enter the gold ring to dock and end the survey.', PANEL.x + 12, y + 84, 13.5, PALETTE.good, 'left', true);
+    panelText(ctx, 'HOME BEACON', PANEL.x + 12, y + 22, 20, PALETTE.good, 'left', true);
+    panelText(ctx, 'DOCKING RING · SURVEY COMPLETE', PANEL.x + 12, y + 44, 14, PALETTE.muted, 'left', true);
+    panelText(ctx, 'Five harmonics aboard. The choir rides home.', PANEL.x + 12, y + 66, 15.5, PALETTE.ink, 'left', false);
+    const was = state.route.wasEstimate ? ' (was ' + state.route.wasEstimate + ')' : '';
+    panelText(ctx, 'COURSE ≈' + state.route.fuelEstimate + ' FUEL' + was + ' · TANKS ' + Math.round(state.fuel), PANEL.x + 12, y + 88, 16, PALETTE.route, 'left', true);
+    drawConsoleButtons(ctx, state, 'home');
     return;
   }
   if (!site) {
-    panelText(ctx, 'NO COURSE PLOTTED', PANEL.x + 12, y + 20, 15.5, PALETTE.ink, 'left', true);
-    panelText(ctx, 'Click a world (or press TAB) to plot a course.', PANEL.x + 12, y + 44, 13.5, PALETTE.muted, 'left', false);
-    panelText(ctx, 'Fly inside its cyan ring, then SPACE to scan.', PANEL.x + 12, y + 64, 13.5, PALETTE.muted, 'left', false);
+    panelText(ctx, 'NO COURSE PLOTTED', PANEL.x + 12, y + 22, 18, PALETTE.ink, 'left', true);
+    panelText(ctx, 'Click a world to plot a priced course.', PANEL.x + 12, y + 50, 15.5, PALETTE.muted, 'left', false);
+    panelText(ctx, 'Fly inside its cyan ring, then scan.', PANEL.x + 12, y + 72, 15.5, PALETTE.muted, 'left', false);
+    drawConsoleButtons(ctx, state, 'none');
     return;
   }
   const dist = Math.round(distanceBetween(state.ship.x, state.ship.y, site.x, site.y));
-  const toneText = site.recorded ? 'TONE: ' + site.tone + ' — recorded'
-    : siteToneIsNamed(state, site) ? 'TONE: ' + site.tone + ' — unrecorded'
-    : 'tone unrecorded';
-  panelText(ctx, 'COURSE: ' + site.name, PANEL.x + 12, y + 20, 16.5, PALETTE.route, 'left', true);
-  panelText(ctx, toneText, PANEL.x + 12, y + 42, 13.5, site.toneColor, 'left', false);
+  panelText(ctx, site.name, PANEL.x + 12, y + 22, 21, PALETTE.ink, 'left', true);
+  panelText(ctx, site.kindLabel + ' · ' + dist + ' PX OUT', PANEL.x + 12, y + 44, 14, PALETTE.muted, 'left', true);
+  const toneText = site.recorded ? 'TONE ' + site.tone + ' — RECORDED'
+    : siteToneIsNamed(state, site) ? 'TONE ' + site.tone + ' — UNRECORDED'
+    : 'TONE UNRECORDED';
+  panelText(ctx, toneText, PANEL.x + 12, y + 64, 16, site.toneColor, 'left', true);
+  const hazardText = site.recorded ? site.hazard : 'UNSURVEYED';
+  panelText(ctx, 'GRAVITY ' + site.gravity + ' · HAZARD ' + hazardText, PANEL.x + 12, y + 84, 15, PALETTE.ink, 'left', false);
   const estimate = state.route && state.route.targetId === site.id ? state.route.fuelEstimate : null;
-  panelText(ctx, 'Distance ' + dist + ' px' + (estimate !== null ? '  ·  course ≈' + estimate + ' fuel' : ''), PANEL.x + 12, y + 62, 13.5, PALETTE.ink, 'left', false);
-  if (site.swallowed) {
-    panelText(ctx, 'Swallowed by the noise. Choose another world.', PANEL.x + 12, y + 84, 13.5, PALETTE.danger, 'left', true);
-  } else if (site.recorded) {
-    panelText(ctx, 'Harmonic already in the log. Pick the next world.', PANEL.x + 12, y + 84, 13.5, PALETTE.muted, 'left', false);
-  } else if (siteInScanRange(state, site)) {
-    panelText(ctx, 'IN RANGE — press SPACE to scan (' + SCAN.fuelCost + ' fuel)', PANEL.x + 12, y + 84, 13.5, PALETTE.good, 'left', true);
-  } else {
-    panelText(ctx, 'Burn toward it. Drift is free; thrust is not.', PANEL.x + 12, y + 84, 13.5, PALETTE.muted, 'left', false);
-  }
+  const was = state.route && state.route.wasEstimate ? ' (WAS ' + state.route.wasEstimate + ')' : '';
+  panelText(ctx, estimate !== null ? 'COURSE ≈' + estimate + ' FUEL' + was : 'COURSE —', PANEL.x + 12, y + 100, 16.5, PALETTE.route, 'left', true);
+  drawConsoleButtons(ctx, state, site.swallowed ? 'swallowed' : site.recorded ? 'recorded' : siteInScanRange(state, site) ? 'inrange' : 'far');
+}
+
+// Two console buttons under the site card: SCAN (lit when the ship is in
+// range) and NEXT WORLD. They mirror SPACE and TAB, and clicks hit them.
+export function drawConsoleButtons(ctx, state, mode) {
+  const scan = PANEL_BUTTONS.scan;
+  const next = PANEL_BUTTONS.next;
+  const scanReady = mode === 'inrange';
+  ctx.fillStyle = scanReady ? PALETTE.good : '#22384c';
+  ctx.fillRect(scan.x, scan.y, scan.w, scan.h);
+  ctx.strokeStyle = scanReady ? '#c9ffe4' : PANEL.edge;
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(scan.x, scan.y, scan.w, scan.h);
+  const scanLabel = mode === 'scanning' ? 'SCANNING…'
+    : mode === 'recorded' ? 'RECORDED'
+    : mode === 'swallowed' ? 'SWALLOWED'
+    : mode === 'home' ? 'DOCK — FLY IN'
+    : 'SCAN · SPACE';
+  panelText(ctx, scanLabel, scan.x + scan.w / 2, scan.y + scan.h / 2, 16, scanReady ? '#0a2018' : PALETTE.muted, 'center', true);
+  ctx.fillStyle = '#22384c';
+  ctx.fillRect(next.x, next.y, next.w, next.h);
+  ctx.strokeStyle = PANEL.edge;
+  ctx.strokeRect(next.x, next.y, next.w, next.h);
+  panelText(ctx, 'NEXT · TAB', next.x + next.w / 2, next.y + next.h / 2, 15, PALETTE.ink, 'center', true);
+  void state;
 }
 
 const LOG_TAG_COLORS = {
@@ -196,21 +228,45 @@ const LOG_TAG_COLORS = {
 };
 
 export function drawShipLog(ctx, state) {
-  const y = 534;
-  panelText(ctx, 'SHIP LOG', PANEL.x, y, 14.5, PALETTE.ink, 'left', true);
+  const y = 532;
+  panelText(ctx, 'SHIP LOG', PANEL.x, y, 16, PALETTE.ink, 'left', true);
   ctx.fillStyle = PANEL.edge;
-  ctx.fillRect(PANEL.x, y + 12, PANEL.width, 1.6);
-  const entries = state.log.slice(-5).reverse();
-  entries.forEach((entry, i) => {
-    const ly = y + 30 + i * 23;
-    panelText(ctx, entry.tag, PANEL.x, ly, 11.5, LOG_TAG_COLORS[entry.tag] || PALETTE.muted, 'left', true);
-    panelText(ctx, entry.text, PANEL.x + 52, ly, 13, PALETTE.ink, 'left', false);
-  });
+  ctx.fillRect(PANEL.x, y + 13, PANEL.width, 1.6);
+  const entries = state.log.slice(-3).reverse();
+  let ly = y + 30;
+  for (const entry of entries) {
+    panelText(ctx, entry.tag, PANEL.x, ly, 14, LOG_TAG_COLORS[entry.tag] || PALETTE.muted, 'left', true);
+    panelText(ctx, formatClock(entry.at || 0), PANEL.x + PANEL.width, ly, 13, PALETTE.muted, 'right', false);
+    const lines = wrapLogText(ctx, entry.text, PANEL.width - 118);
+    lines.forEach((line, i) => {
+      panelText(ctx, line, PANEL.x + 66, ly + i * 20, 17.5, PALETTE.ink, 'left', false);
+    });
+    ly += Math.max(1, lines.length) * 20 + 7;
+  }
+}
+
+// Word-wrap a log line to the console width at log size; two lines max in
+// practice, since entries are written short.
+export function wrapLogText(ctx, text, maxWidth) {
+  ctx.font = '17.5px "Segoe UI", Arial, sans-serif';
+  const words = text.split(' ');
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? current + ' ' + word : word;
+    if (ctx.measureText(candidate).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, 2);
 }
 
 export function drawControlsFooter(ctx) {
-  panelText(ctx, 'WASD / ARROWS thrust · SPACE scan · CLICK plot', PANEL.x, 700, 12, PALETTE.muted, 'left', false);
-  panelText(ctx, 'TAB next world · R restart · M mute', PANEL.x, 684, 12, PALETTE.muted, 'left', false);
+  panelText(ctx, 'WASD thrust · SPACE scan · CLICK plot · TAB next · R restart', PANEL.x, 705, 13.5, PALETTE.muted, 'left', false);
 }
 
 // ---- Full-screen states -------------------------------------------------
