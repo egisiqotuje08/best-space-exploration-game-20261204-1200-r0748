@@ -205,6 +205,9 @@ export function drawLaneLabels(ctx, state) {
     const candidates = riding
       ? [[shipT + 0.02, 48], [shipT + 0.08, 48], [shipT - 0.04, 48], [shipT + 0.3, -44], [shipT + 0.22, -48], [shipT + 0.02, 60], [shipT + 0.12, 56], [shipT - 0.12, -50], [shipT - 0.24, 48], [shipT - 0.18, 56]]
       : [[0.42, 52], [0.55, 52], [0.64, 52], [0.72, 52], [0.78, 52], [0.42, 64], [0.55, 64], [0.34, 52], [0.84, 52], [0.88, 48], [0.5, -48], [0.38, -52], [0.62, -44], [0.68, -70], [0.64, -66], [0.7, -40], [0.66, -42], [0.42, 72], [0.55, 72], [0.64, 72], [0.3, 64]];
+    // Cover frame keeps the ridden lane's tag on the current beside
+    // the ship: every quieter corridor on this chart collides with the
+    // price pill or a world name, and the tag belongs to the action.
     let placed = null;
     for (const [t, offset] of candidates) {
       const anchor = pointOnLane(state, lane, Math.max(0.05, Math.min(0.95, t)));
@@ -1339,6 +1342,9 @@ export function drawSurveyShip(ctx, state) {
       { x: ship.x + ux * 30 + perpX * 60, y: ship.y + uy * 30 + perpY * 60 },
     ];
     const south = [
+      { x: ship.x - 160, y: ship.y + 160 },
+      { x: ship.x - 230, y: ship.y + 165 },
+      { x: ship.x - 255, y: ship.y + 140 },
       { x: ship.x - 180, y: ship.y + 100 },
       { x: ship.x - 140, y: ship.y + 80 },
       { x: ship.x - ux * 30, y: ship.y + 88 },
@@ -1348,9 +1354,13 @@ export function drawSurveyShip(ctx, state) {
     ];
     const candidates = bannerLive ? [...south, ...north] : [...north, ...south];
     const price = courseLabelPosition(state);
+    // Clear means clear of the whole pill and the whole world name,
+    // not just their centres: the tag is ~56px wide, the price pill
+    // ~240px, a focal world name ~170px.
     const clear = (c) => c.y >= 96 && c.y <= MAP_HEIGHT - 24 && c.x >= 64 && c.x <= MAP_WIDTH - 64
-      && state.sites.every((s) => Math.hypot(c.x - s.x, c.y - s.y) > 76)
-      && (!price || Math.abs(c.x - price.x) > 150 || Math.abs(c.y - price.y) > 36);
+      && state.sites.every((s) => Math.hypot(c.x - s.x, c.y - s.y) > 76
+        && (Math.abs(c.x - s.x) > 118 || c.y < s.y - s.radius - 52 || c.y > s.y - s.radius - 4))
+      && (!price || Math.abs(c.x - price.x) > 172 || Math.abs(c.y - price.y) > 30);
     const tag = candidates.find(clear) || candidates[0];
     drawMapLabel(ctx, 'MOTH', tag.x, tag.y, 16, PALETTE.shipCore, 'center', 1);
   } else {

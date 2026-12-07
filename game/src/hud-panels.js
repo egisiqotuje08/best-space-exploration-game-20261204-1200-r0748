@@ -304,14 +304,14 @@ function drawSlimShipLog(ctx, state) {
   entries.forEach((entry, i) => {
     const ly = 628 + i * 19;
     panelText(ctx, entry.tag, SLIM.x, ly, 11.5, LOG_TAG_COLORS[entry.tag] || PALETTE.muted, 'left', true);
-    panelText(ctx, fitSlimLogText(ctx, entry.text), SLIM.x + 54, ly, 12, PALETTE.ink, 'left', false);
+    panelText(ctx, fitSlimLogText(ctx, entry.text), SLIM.x + 54, ly, 12.5, PALETTE.ink, 'left', false);
     panelText(ctx, formatClock(entry.at || 0), SLIM.x + SLIM.width, ly, 10.5, PALETTE.muted, 'right', false);
   });
 }
 
 function fitSlimLogText(ctx, text) {
-  ctx.font = '12px "Segoe UI", Arial, sans-serif';
-  const maxWidth = SLIM.width - 54 - 40;
+  ctx.font = '12.5px "Segoe UI", Arial, sans-serif';
+  const maxWidth = SLIM.width - 54 - 32;
   if (ctx.measureText(text).width <= maxWidth) return text;
   let clipped = text;
   while (clipped.length > 4 && ctx.measureText(clipped + '…').width > maxWidth) {
