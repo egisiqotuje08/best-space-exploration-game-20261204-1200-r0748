@@ -990,6 +990,15 @@ function drawWorldLabels(ctx, state, site) {
     drawMapLabel(ctx, 'SWALLOWED', site.x, site.y + site.radius + 18, 11.5, PALETTE.danger, 'center', 0.7);
     return;
   }
+  // Cover frame: the chart breathes — far worlds carry their name
+  // only, and tone lines speak only where a tone is actually aboard.
+  // The full survey labels return in the later frames.
+  if (state.slimCover) {
+    if (site.recorded) {
+      drawMapLabel(ctx, 'TONE: ' + site.tone, site.x, site.y + site.radius + 19, 12.5, site.toneColor, 'center', 0.88);
+    }
+    return;
+  }
   if (site.recorded) {
     drawMapLabel(ctx, 'TONE: ' + site.tone, site.x, site.y + site.radius + 19, 12.5, site.toneColor, 'center', 0.88);
   } else if (!near) {
@@ -1514,8 +1523,12 @@ export function drawContractMarkers(ctx, state) {
       ctx.stroke();
       // The pill rides beside the diamond, on the side away from the
       // planet's name: west for eastern targets, east for western ones.
-      const pillX = target.x > 450 ? cx - 54 : cx + 54;
-      drawPillLabel(ctx, 'DELIVER', pillX, cy, 11, PALETTE.route, 0.45);
+      // On the cover frame the diamond speaks alone — the console's
+      // contract line already names the destination and the reward.
+      if (!state.slimCover) {
+        const pillX = target.x > 450 ? cx - 54 : cx + 54;
+        drawPillLabel(ctx, 'DELIVER', pillX, cy, 11, PALETTE.route, 0.45);
+      }
     } else if (contract.kind === 'race' && !target.recorded && !target.swallowed) {
       const pulse = 1 + 0.08 * Math.sin(state.time * 4);
       ctx.strokeStyle = 'rgba(255, 107, 114, 0.75)';
@@ -1526,8 +1539,12 @@ export function drawContractMarkers(ctx, state) {
       ctx.stroke();
       ctx.setLineDash([]);
       // East of the disc, under the scan percent: the race stakes without
-      // crowding the focal pair or the southern labels.
-      drawMapLabel(ctx, 'BEFORE NOISE', target.x + target.radius + 78, target.y + 72, 11.5, PALETTE.danger, 'center', 0.55);
+      // crowding the focal pair or the southern labels. The cover frame
+      // keeps the pulsing ring and drops the words — the front clock in
+      // the console carries the deadline there.
+      if (!state.slimCover) {
+        drawMapLabel(ctx, 'BEFORE NOISE', target.x + target.radius + 78, target.y + 72, 11.5, PALETTE.danger, 'center', 0.55);
+      }
     }
   }
 }

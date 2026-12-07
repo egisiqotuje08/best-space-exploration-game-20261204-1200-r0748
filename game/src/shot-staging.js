@@ -78,9 +78,14 @@ function completeSlot(state, slotIndex) {
 // scan pulses answering at 68%. The last scan's answer is bannered:
 // TIDEGLASS charted, the lane opened, and the ship is surfing it. Two
 // tones aboard, Cantus Drive fitted, three contracts pulling, the
-// market quoting, a derelict cache priced on the map.
+// market quoting, a derelict cache priced on the map. The cover console
+// is the slim one (state.slimCover): title, objective, harmonics,
+// resources, front clock, the BELLWETHER card, one contract line, one
+// market line and the two-line log — the full board and Choirworks
+// carry their evidence in the discovery and lane shots instead.
 export function stageCoverScene(state) {
   state.mode = 'play';
+  state.slimCover = true;
   state.time = 54;
   setFrontForTime(state);
   markRecorded(state, 'nacre');
@@ -126,7 +131,7 @@ export function stageCoverScene(state) {
     { tag: 'QUIET', text: 'THE HELD NOTE recorded. Hull +20.', at: 30 },
     { tag: 'CONTRACT', text: 'Carry THE HELD NOTE to KESTREL: ◆16 +12F.', at: 40 },
     { tag: 'TONE', text: 'TIDEGLASS recorded at NACRE. +◆8', at: 46 },
-    { tag: 'LANE', text: 'Echo lane NACRE to BELLWETHER opened.', at: 47 },
+    { tag: 'LANE', text: 'Echo lane NACRE → BELLWETHER open.', at: 47 },
     { tag: 'SHIP', text: 'Scan started: BELLWETHER (-6 fuel).', at: 52 },
   ];
 }

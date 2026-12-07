@@ -49,6 +49,17 @@ export function drawSidePanel(ctx, state) {
   ctx.fillStyle = '#2dd4c4';
   ctx.fillRect(PANEL_X, 0, 3, CANVAS_HEIGHT);
 
+  // The cover frame carries the slim console: the map's focal pair does
+  // the talking, and the panel keeps only what a first glance must
+  // prove — objective, harmonics, tanks, the front clock, the priced
+  // course to BELLWETHER, one contract pull, one market quote, and the
+  // two newest finds. The full board, Choirworks and market detail
+  // live in the later survey frames, where the console is the subject.
+  if (state.slimCover) {
+    drawSlimCoverPanel(ctx, state);
+    return;
+  }
+
   drawPanelTitle(ctx);
   drawObjectiveBanner(ctx, state);
   drawHarmonicsRow(ctx, state);
@@ -67,6 +78,246 @@ export function drawSidePanel(ctx, state) {
 // with air instead of another card.
 function drawConsoleFooter(ctx) {
   panelText(ctx, 'WASD THRUST · SPACE SCAN · CLICK PLOT · TAB NEXT · R RESTART', PANEL.x + PANEL.width / 2, 704, 10.5, PALETTE.muted, 'center', false);
+}
+
+// ---- Slim cover console -------------------------------------------------
+// One calm column, deliberately under-filled: the site card gets the
+// room, hairlines separate the supporting lines, and the log anchors
+// the foot. Number hierarchy for a shrunk contact sheet: the front
+// clock first (29px), FUEL second (22px), BELLWETHER third (20px).
+
+const SLIM = { x: PANEL_X + 22, width: 336 };
+
+function slimHairline(ctx, y) {
+  ctx.fillStyle = PANEL.edge;
+  ctx.fillRect(SLIM.x, y, SLIM.width, 1.2);
+}
+
+function drawSlimCoverPanel(ctx, state) {
+  panelText(ctx, 'THE QUIET CHOIR', SLIM.x, 32, 24, PALETTE.ink, 'left', true);
+
+  // Objective strip.
+  ctx.fillStyle = PANEL.inset;
+  ctx.fillRect(SLIM.x, 52, SLIM.width, 32);
+  ctx.strokeStyle = PALETTE.route;
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(SLIM.x, 52, SLIM.width, 32);
+  const remaining = HARMONICS_TO_WIN - state.harmonics.length;
+  panelText(ctx, remaining > 0 ? 'RECORD 5 HARMONICS — DOCK HOME' : '5 HARMONICS — DOCK AT HOME NOW', SLIM.x + SLIM.width / 2, 68, 14, remaining > 0 ? '#ffe9b8' : PALETTE.good, 'center', true);
+
+  // Harmonics: count loud, rings with their sonar echoes, names quiet.
+  panelText(ctx, 'HARMONICS', SLIM.x, 112, 13.5, PALETTE.muted, 'left', true);
+  panelText(ctx, state.harmonics.length + ' / ' + HARMONICS_TO_WIN, SLIM.x + SLIM.width, 112, 21, PALETTE.ink, 'right', true);
+  for (let i = 0; i < HARMONICS_TO_WIN; i++) {
+    const cx = SLIM.x + 12 + i * 34;
+    const cy = 134;
+    const tone = state.harmonics[i];
+    const site = tone ? state.sites.find((s) => s.tone === tone) : null;
+    ctx.strokeStyle = site ? site.toneColor : '#3d5a6e';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    if (site) {
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 13.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = site.toneColor;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const names = state.harmonics.length ? state.harmonics.join(' · ') : 'none recorded yet';
+  panelText(ctx, names, SLIM.x, 156, 12, PALETTE.muted, 'left', false);
+
+  // Tanks: the two numbers a pilot checks without thinking.
+  drawSlimBar(ctx, 'FUEL', state.fuel, 100, 186, state.fuel <= 22 ? PALETTE.danger : PALETTE.route);
+  drawSlimBar(ctx, 'HULL', state.hull, state.upgrades['choir-plating'] ? 125 : 100, 218, state.hull <= 30 ? PALETTE.danger : PALETTE.good);
+
+  // The front clock owns its row: label left, countdown right and red.
+  const eta = frontEtaSeconds(state);
+  panelText(ctx, 'NOISE FRONT REACHES HOME IN', SLIM.x, 262, 13, PALETTE.muted, 'left', true);
+  panelText(ctx, formatClock(eta), SLIM.x + SLIM.width, 262, 29, eta < 60 ? PALETTE.danger : '#ffb3b8', 'right', true);
+
+  drawSlimSiteCard(ctx, state);
+  drawSlimContractLine(ctx, state);
+  drawSlimMarketLine(ctx, state);
+  drawSlimShipLog(ctx, state);
+
+  panelText(ctx, 'WASD THRUST · SPACE SCAN · CLICK PLOT · TAB NEXT · R RESTART', SLIM.x + SLIM.width / 2, 700, 10.5, PALETTE.muted, 'center', false);
+}
+
+function drawSlimBar(ctx, label, value, max, y, color) {
+  panelText(ctx, label, SLIM.x, y, 13.5, PALETTE.muted, 'left', true);
+  panelText(ctx, String(Math.round(value)), SLIM.x + SLIM.width, y, 22, color, 'right', true);
+  const barY = y + 10;
+  ctx.fillStyle = '#0a1622';
+  ctx.fillRect(SLIM.x, barY, SLIM.width, 8);
+  ctx.fillStyle = color;
+  ctx.fillRect(SLIM.x, barY, (SLIM.width * Math.max(0, Math.min(max, value))) / max, 8);
+  ctx.strokeStyle = PANEL.edge;
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(SLIM.x, barY, SLIM.width, 8);
+}
+
+// The BELLWETHER card, given air: name, kind and distance, tone state,
+// the priced course, and a 68px resonance ring counting the held scan.
+function drawSlimSiteCard(ctx, state) {
+  const y = 296;
+  const h = 152;
+  ctx.fillStyle = PANEL.inset;
+  ctx.fillRect(SLIM.x, y, SLIM.width, h);
+  ctx.strokeStyle = PANEL.edge;
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(SLIM.x, y, SLIM.width, h);
+  const site = selectedSite(state);
+  const textX = SLIM.x + 14;
+  const ringX = SLIM.x + SLIM.width - 48;
+  const ringY = y + 76;
+  if (!site) {
+    panelText(ctx, 'NO COURSE PLOTTED', textX, y + 34, 18, PALETTE.ink, 'left', true);
+    panelText(ctx, 'Click a world to plot a priced course.', textX, y + 62, 13, PALETTE.muted, 'left', false);
+    drawSlimScanRing(ctx, state, null, ringX, ringY);
+    return;
+  }
+  const dist = Math.round(distanceBetween(state.ship.x, state.ship.y, site.x, site.y));
+  panelText(ctx, site.name, textX, y + 32, 20, PALETTE.ink, 'left', true);
+  panelText(ctx, site.kindLabel + ' · ' + dist + ' PX OUT', textX, y + 56, 13, PALETTE.muted, 'left', true);
+  const toneText = site.recorded ? 'TONE ' + site.tone + ' — RECORDED'
+    : siteToneIsNamed(state, site) ? 'TONE ' + site.tone + ' — UNRECORDED'
+    : 'TONE UNRECORDED';
+  panelText(ctx, toneText, textX, y + 80, 13, site.toneColor, 'left', true);
+  const estimate = state.route && state.route.targetId === site.id ? state.route.fuelEstimate : null;
+  const was = state.route && state.route.wasEstimate ? ' (WAS ' + state.route.wasEstimate + ')' : '';
+  // No toll on the slim card: the map's COURSE pill and the market
+  // line already price it, and the ring owns this corner.
+  panelText(ctx, estimate !== null ? 'COURSE ≈' + estimate + ' FUEL' + was : 'COURSE —', textX, y + 110, 15.5, PALETTE.route, 'left', true);
+  panelText(ctx, 'SCAN −6F · DRIFT FREE', textX, y + 132, 11.5, PALETTE.muted, 'left', false);
+  drawSlimScanRing(ctx, state, site, ringX, ringY);
+}
+
+function drawSlimScanRing(ctx, state, site, cx, cy) {
+  const r = 34;
+  ctx.strokeStyle = 'rgba(101, 230, 224, 0.4)';
+  ctx.lineWidth = 1.4;
+  for (let t = 0; t < 12; t++) {
+    const a = (t / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r + 5), cy + Math.sin(a) * (r + 5));
+    ctx.lineTo(cx + Math.cos(a) * (r + 9), cy + Math.sin(a) * (r + 9));
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#22384c';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  if (state.scan.active) {
+    ctx.strokeStyle = PALETTE.scan;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + state.scan.progress * Math.PI * 2);
+    ctx.stroke();
+    panelText(ctx, scanProgressPercent(state) + '%', cx, cy, 16, PALETTE.scan, 'center', true);
+    panelText(ctx, 'SCANNING', cx, cy + r + 14, 10.5, PALETTE.scan, 'center', true);
+    return;
+  }
+  if (site && !site.recorded && !site.swallowed) {
+    const dist = distanceBetween(state.ship.x, state.ship.y, site.x, site.y);
+    const range = scanRange(state);
+    const frac = Math.max(0, Math.min(1, 1 - dist / (range * 1.6)));
+    const inRange = siteInScanRange(state, site);
+    ctx.strokeStyle = inRange ? PALETTE.good : '#3d5a6e';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+    ctx.stroke();
+    panelText(ctx, Math.round(dist) + 'px', cx, cy, 14, inRange ? PALETTE.good : PALETTE.muted, 'center', true);
+    panelText(ctx, inRange ? 'IN RANGE' : 'RANGE ' + range, cx, cy + r + 14, 10.5, inRange ? PALETTE.good : PALETTE.muted, 'center', true);
+    return;
+  }
+  panelText(ctx, '—', cx, cy, 15, PALETTE.muted, 'center', true);
+  panelText(ctx, 'RESONANCE', cx, cy + r + 14, 10.5, PALETTE.muted, 'center', true);
+}
+
+// One contract, one line: the pull that bends the route, with its
+// reward and deadline. The full board waits in the later frames.
+function drawSlimContractLine(ctx, state) {
+  slimHairline(ctx, 472);
+  const contract = state.contracts.slots.find((c) => c.status === 'active') || state.contracts.slots[0];
+  if (!contract) return;
+  const y = 494;
+  // One line, measured: the full title first, then the arrow alone
+  // carries the verb if the column demands it. The reward and the
+  // deadline never shrink — they are the decision.
+  const size = 12.5;
+  const measure = (text, bold) => {
+    ctx.font = (bold ? 'bold ' : '') + size + 'px "Segoe UI", Arial, sans-serif';
+    return ctx.measureText(text).width;
+  };
+  let title = contractTitle(state, contract);
+  const tail = ' ' + contractRewardText(contract);
+  const deadline = ' · ' + contractDeadlineText(state, contract);
+  const total = () => measure('CONTRACT: ', true) + measure(title, true) + measure(tail, true) + measure(deadline, false);
+  if (total() > SLIM.width && title.startsWith('Carry ')) title = title.slice('Carry '.length);
+  if (total() > SLIM.width && title.startsWith('THE ')) title = title.slice('THE '.length);
+  let x = SLIM.x;
+  const seg = (text, color, bold) => {
+    panelText(ctx, text, x, y, size, color, 'left', bold);
+    x += measure(text, bold);
+  };
+  seg('CONTRACT: ', PALETTE.muted, true);
+  seg(title, PALETTE.ink, true);
+  seg(tail, PALETTE.route, true);
+  seg(deadline, PALETTE.muted, false);
+}
+
+// One market line: the three quotes that price the next decision.
+function drawSlimMarketLine(ctx, state) {
+  slimHairline(ctx, 520);
+  const quotes = marketQuotes(state);
+  const y = 542;
+  let x = SLIM.x;
+  const seg = (text, color, bold) => {
+    panelText(ctx, text, x, y, 12.5, color, 'left', bold);
+    ctx.font = (bold ? 'bold ' : '') + '12.5px "Segoe UI", Arial, sans-serif';
+    x += ctx.measureText(text).width;
+  };
+  seg('MARKET: ', PALETTE.muted, true);
+  seg('CACHE +' + quotes.cache.now + 'F ' + arrowGlyph(quotes.cache), PALETTE.good, true);
+  seg(' · ', PALETTE.muted, false);
+  seg('TOLL ◆' + quotes.toll.now + ' ' + arrowGlyph(quotes.toll), PALETTE.lane, true);
+  seg(' · ', PALETTE.muted, false);
+  seg('FUEL ' + quotes.fuel.now + 'F/◆ ' + arrowGlyph(quotes.fuel), PALETTE.route, true);
+}
+
+// The two newest finds, anchored low with air above them.
+function drawSlimShipLog(ctx, state) {
+  slimHairline(ctx, 584);
+  panelText(ctx, 'SHIP LOG', SLIM.x, 604, 13, PALETTE.ink, 'left', true);
+  panelText(ctx, 'NEWEST FINDS', SLIM.x + SLIM.width, 604, 10, PALETTE.muted, 'right', false);
+  const entries = state.log.slice(-2).reverse();
+  entries.forEach((entry, i) => {
+    const ly = 628 + i * 19;
+    panelText(ctx, entry.tag, SLIM.x, ly, 11.5, LOG_TAG_COLORS[entry.tag] || PALETTE.muted, 'left', true);
+    panelText(ctx, fitSlimLogText(ctx, entry.text), SLIM.x + 54, ly, 12, PALETTE.ink, 'left', false);
+    panelText(ctx, formatClock(entry.at || 0), SLIM.x + SLIM.width, ly, 10.5, PALETTE.muted, 'right', false);
+  });
+}
+
+function fitSlimLogText(ctx, text) {
+  ctx.font = '12px "Segoe UI", Arial, sans-serif';
+  const maxWidth = SLIM.width - 54 - 40;
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let clipped = text;
+  while (clipped.length > 4 && ctx.measureText(clipped + '…').width > maxWidth) {
+    clipped = clipped.slice(0, -1);
+  }
+  return clipped + '…';
 }
 
 function panelText(ctx, text, x, y, size, color, align, bold) {
