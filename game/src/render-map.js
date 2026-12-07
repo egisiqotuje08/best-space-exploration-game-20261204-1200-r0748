@@ -191,27 +191,82 @@ export function drawLaneLabels(ctx, state) {
     const speed = Math.hypot(ship.vx, ship.vy);
     const riding = laneDist < 26 && speed > 90;
     const toll = marketQuotes(state).toll.now;
-    const text = riding
-      ? 'RIDING LANE · ' + Math.round(speed) + ' PX/S · ◆' + toll
-      : 'ECHO LANE · TOLL ◆' + toll;
-    const size = riding ? 15 : 13;
+    const label = state.slimCover
+      ? (riding ? 'RIDING LANE · ½ BURN · ◆' + toll : 'ECHO LANE · TOLL ◆' + toll)
+      : (riding
+        ? 'RIDING LANE · ' + Math.round(speed) + ' PX/S · ◆' + toll
+        : 'ECHO LANE · TOLL ◆' + toll);
+    const size = state.slimCover ? (riding ? 12.5 : 11.5) : (riding ? 15 : 13);
     ctx.font = 'bold ' + size + 'px "Segoe UI", Arial, sans-serif';
-    const pillW = ctx.measureText(text).width + 18;
+    const pillW = ctx.measureText(label).width + 18;
     const pillH = size + 11;
-    // Candidate anchors beside the curve, first clear spot wins: a
-    // ridden lane tags beside the ship's stretch of current, an idle
-    // lane tags along its length wherever the chart is quiet. Positive
-    // offsets sit south of the curve, negative ones north.
+    // The slim cover uses the compact r7 search beside the ship. Later
+    // frames retain the enlarged r8 search and its distant fallbacks.
+    const slimRiding = [
+      [shipT + 0.02, 48],
+      [shipT + 0.08, 48],
+      [shipT - 0.04, 48],
+      [shipT + 0.3, -44],
+      [shipT + 0.22, -48],
+      [shipT + 0.02, 60],
+      [shipT + 0.12, 56],
+      [shipT - 0.12, -50],
+      [shipT - 0.24, 48],
+      [shipT - 0.18, 56],
+    ];
+    const fullRiding = [
+      [shipT + 0.02, 48],
+      [shipT + 0.08, 48],
+      [shipT - 0.04, 48],
+      [shipT + 0.3, -44],
+      [shipT + 0.22, -48],
+      [shipT + 0.02, 60],
+      [shipT + 0.12, 56],
+      [shipT - 0.12, -50],
+      [shipT - 0.24, 48],
+      [shipT - 0.18, 56],
+      [0.1, 148],
+      [0.1, 132],
+      [0.15, 110],
+      [0.2, 96],
+      [0.26, 84],
+    ];
+    const idle = [
+      [0.42, 52],
+      [0.55, 52],
+      [0.64, 52],
+      [0.72, 52],
+      [0.78, 52],
+      [0.42, 64],
+      [0.55, 64],
+      [0.34, 52],
+      [0.84, 52],
+      [0.88, 48],
+      [0.5, -48],
+      [0.38, -52],
+      [0.62, -44],
+      [0.68, -70],
+      [0.64, -66],
+      [0.7, -40],
+      [0.66, -42],
+      [0.42, 72],
+      [0.55, 72],
+      [0.64, 72],
+      [0.3, 64],
+    ];
     const candidates = riding
-      ? [[shipT + 0.02, 48], [shipT + 0.08, 48], [shipT - 0.04, 48], [shipT + 0.3, -44], [shipT + 0.22, -48], [shipT + 0.02, 60], [shipT + 0.12, 56], [shipT - 0.12, -50], [shipT - 0.24, 48], [shipT - 0.18, 56], [0.1, 148], [0.1, 132], [0.15, 110], [0.2, 96], [0.26, 84]]
-      : [[0.42, 52], [0.55, 52], [0.64, 52], [0.72, 52], [0.78, 52], [0.42, 64], [0.55, 64], [0.34, 52], [0.84, 52], [0.88, 48], [0.5, -48], [0.38, -52], [0.62, -44], [0.68, -70], [0.64, -66], [0.7, -40], [0.66, -42], [0.42, 72], [0.55, 72], [0.64, 72], [0.3, 64]];
-    // Cover frame keeps the ridden lane's tag on the current beside
-    // the ship: every quieter corridor on this chart collides with the
-    // price pill or a world name, and the tag belongs to the action.
+      ? (state.slimCover ? slimRiding : fullRiding)
+      : idle;
+
     let placed = null;
     for (const [t, offset] of candidates) {
-      const anchor = pointOnLane(state, lane, Math.max(0.05, Math.min(0.95, t)));
-      const ahead = pointOnLane(state, lane, Math.max(0.05, Math.min(0.99, t + 0.04)));
+      const clampedT = Math.max(0.05, Math.min(0.95, t));
+      const anchor = pointOnLane(state, lane, clampedT);
+      const ahead = pointOnLane(
+        state,
+        lane,
+        Math.max(0.05, Math.min(0.99, t + 0.04)),
+      );
       const tangent = Math.atan2(ahead.y - anchor.y, ahead.x - anchor.x);
       let offX = -Math.sin(tangent) * offset;
       let offY = Math.cos(tangent) * offset;
@@ -219,13 +274,30 @@ export function drawLaneLabels(ctx, state) {
       if (offset < 0 && offY > 0) { offX = -offX; offY = -offY; }
       const cx = anchor.x + offX;
       const cy = anchor.y + offY;
-      if (lanePillClear(state, cx, cy, pillW, pillH)) { placed = { cx, cy }; break; }
+      if (lanePillClear(state, cx, cy, pillW, pillH)) {
+        placed = { cx, cy };
+        break;
+      }
     }
+
     if (!placed) {
-      const anchor = pointOnLane(state, lane, 0.1);
-      placed = { cx: anchor.x + 28, cy: anchor.y + 148 };
+      const fallbackT = state.slimCover ? 0.42 : 0.1;
+      const fallbackY = state.slimCover ? 82 : 148;
+      const anchor = pointOnLane(state, lane, fallbackT);
+      placed = {
+        cx: anchor.x + (state.slimCover ? 0 : 28),
+        cy: anchor.y + fallbackY,
+      };
     }
-    drawPillLabel(ctx, text, placed.cx, placed.cy, size, PALETTE.lane, riding ? 0.95 : 0.42);
+    drawPillLabel(
+      ctx,
+      label,
+      placed.cx,
+      placed.cy,
+      size,
+      PALETTE.lane,
+      riding ? 0.95 : 0.42,
+    );
   }
 }
 
@@ -233,31 +305,78 @@ export function drawLaneLabels(ctx, state) {
 // over a world's name, a tone line that is actually drawn, a cache tag,
 // the course price pill, the ship's hull, or the beacon's labels.
 function lanePillClear(state, cx, cy, w, h) {
-  const rect = { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
-  const hits = (x0, y0, x1, y1) => rect.x0 < x1 && rect.x1 > x0 && rect.y0 < y1 && rect.y1 > y0;
+  const rect = {
+    x0: cx - w / 2,
+    y0: cy - h / 2,
+    x1: cx + w / 2,
+    y1: cy + h / 2,
+  };
+  const hits = (x0, y0, x1, y1) => rect.x0 < x1
+    && rect.x1 > x0
+    && rect.y0 < y1
+    && rect.y1 > y0;
+
+  const nameHalfW = state.slimCover ? 76 : 70;
+  const nameLift = state.slimCover ? 36 : 30;
+  const nameDrop = state.slimCover ? 6 : 10;
   for (const site of state.sites) {
-    if (hits(site.x - 70, site.y - site.radius - 30, site.x + 70, site.y - site.radius - 10)) return false;
-    const sublabelDrawn = site.recorded || siteToneIsNamed(state, site) || site.id !== state.selectedId;
-    if (sublabelDrawn && hits(site.x - 76, site.y + site.radius + 4, site.x + 76, site.y + site.radius + 34)) return false;
+    if (hits(
+      site.x - nameHalfW,
+      site.y - site.radius - nameLift,
+      site.x + nameHalfW,
+      site.y - site.radius - nameDrop,
+    )) return false;
+    const sublabelDrawn = state.slimCover
+      ? site.recorded
+      : site.recorded || siteToneIsNamed(state, site) || site.id !== state.selectedId;
+    if (sublabelDrawn && hits(
+      site.x - 76,
+      site.y + site.radius + 4,
+      site.x + 76,
+      site.y + site.radius + 34,
+    )) return false;
     if (Math.hypot(cx - site.x, cy - site.y) < site.radius + 10) return false;
   }
+
   for (const cache of state.caches) {
-    if (!cache.taken && hits(cache.x - 95, cache.y - 51, cache.x + 95, cache.y - 25)) return false;
+    if (!cache.taken && hits(
+      cache.x - 95,
+      cache.y - 51,
+      cache.x + 95,
+      cache.y - 25,
+    )) return false;
   }
+
   if (hits(0, 292, 145, 312)) return false;
   if (hits(10, 416, 130, 436)) return false;
-  // A live banner owns the top strip; no pill slides under it.
-  if (state.banner && state.time <= state.banner.until && hits(80, 10, 650, 120)) return false;
+  if (state.banner && state.time <= state.banner.until
+    && hits(80, 10, 650, 120)) return false;
+
   const price = courseLabelPosition(state);
-  if (price && hits(price.x - 162, price.y - 30, price.x + 162, price.y + 30)) return false;
-  // Never park a lane pill over the ship's hull.
-  if (hits(state.ship.x - 36, state.ship.y - 32, state.ship.x + 36, state.ship.y + 32)) return false;
+  if (price) {
+    const halfW = state.slimCover ? 118 : 162;
+    const halfH = state.slimCover ? 17 : 30;
+    if (hits(
+      price.x - halfW,
+      price.y - halfH,
+      price.x + halfW,
+      price.y + halfH,
+    )) return false;
+  }
+
+  if (hits(
+    state.ship.x - 36,
+    state.ship.y - 32,
+    state.ship.x + 36,
+    state.ship.y + 32,
+  )) return false;
   return true;
 }
 
 // Where the course price pill sits: beside the line on its southern
 // side, at the bend on a bent course, near the home end on a lane
-// ride home. Shared so other labels can keep clear of it.
+// ride home. Shared so other labels can keep clear of it. The slim
+// cover restores the compact r7 offset below the focal pair.
 function courseLabelPosition(state) {
   const route = state.route;
   if (!route || route.points.length < 2) return null;
@@ -266,14 +385,21 @@ function courseLabelPosition(state) {
   const legDx = legEnd.x - legStart.x;
   const legDy = legEnd.y - legStart.y;
   const legLen = Math.sqrt(legDx * legDx + legDy * legDy) || 1;
-  const normalScale = legLen < 90 ? 70 : legLen < 150 ? 62 : 52;
+  const normalScale = state.slimCover
+    ? (legLen < 90 ? 84 : legLen < 150 ? 62 : 52)
+    : (legLen < 90 ? 70 : legLen < 150 ? 62 : 52);
   let normalX = (-legDy / legLen) * normalScale;
   let normalY = (legDx / legLen) * normalScale;
-  if (normalY < 0) { normalX = -normalX; normalY = -normalY; }
-  const fraction = legLen < 90 ? 0.1 : legLen < 150 ? 0.25 : 0.72;
+  if (normalY < 0) {
+    normalX = -normalX;
+    normalY = -normalY;
+  }
+  const fraction = state.slimCover
+    ? (legLen < 150 ? 0.25 : 0.72)
+    : (legLen < 90 ? 0.1 : legLen < 150 ? 0.25 : 0.72);
   let labelX = legStart.x + legDx * fraction + normalX;
   let labelY = legStart.y + legDy * fraction + normalY;
-  const bend = route.points.find((p) => p.waypoint);
+  const bend = route.points.find((point) => point.waypoint);
   if (bend) {
     labelX = bend.x;
     labelY = bend.y - 40;
@@ -282,8 +408,6 @@ function courseLabelPosition(state) {
     labelX = nearHomePoint.x + 150;
     labelY = nearHomePoint.y - 72;
   } else if (route.targetId === 'home' && legLen < 150) {
-    // Final approach: the pill rides north of the leg, clear of the
-    // docking ring's labels below.
     labelX = legStart.x + legDx * 0.3;
     labelY = legStart.y - 66;
   }
@@ -298,24 +422,44 @@ export function drawPlottedCourse(ctx, state) {
   ctx.setLineDash([9, 6]);
   ctx.beginPath();
   ctx.moveTo(route.points[0].x, route.points[0].y);
-  for (let i = 1; i < route.points.length; i++) ctx.lineTo(route.points[i].x, route.points[i].y);
+  for (let i = 1; i < route.points.length; i++) {
+    ctx.lineTo(route.points[i].x, route.points[i].y);
+  }
   ctx.stroke();
   ctx.setLineDash([]);
+
   for (const point of route.points) {
     if (!point.waypoint) continue;
     ctx.fillStyle = PALETTE.route;
     ctx.beginPath();
     ctx.arc(point.x, point.y, 6, 0, Math.PI * 2);
     ctx.fill();
-    drawPillLabel(ctx, 'BENDS AROUND MINES', point.x + 96, point.y + 38, 17, PALETTE.route, 0.92);
+    drawPillLabel(
+      ctx,
+      'BENDS AROUND MINES',
+      point.x + 96,
+      point.y + 38,
+      17,
+      PALETTE.route,
+      0.92,
+    );
   }
+
   const label = courseLabelPosition(state);
-  drawCoursePill(ctx, label.x, label.y, route);
+  if (label) drawCoursePill(ctx, label.x, label.y, route, state);
 }
 
-// The course price as a two-line chart pill: the fuel decision loud,
-// the toll under it. Sized to read on the shrunk contact sheet.
-function drawCoursePill(ctx, x, y, route) {
+// The course price pill: one compact line on the slim cover, the
+// two-line sheet-scale block in the later frames.
+function drawCoursePill(ctx, x, y, route, state) {
+  if (state.slimCover) {
+    const label = 'COURSE ≈' + route.fuelEstimate + ' FUEL'
+      + (route.wasEstimate ? ' (WAS ' + route.wasEstimate + ')' : '')
+      + (route.toll ? ' · TOLL ◆' + route.toll : '');
+    drawPillLabel(ctx, label, x, y, 15.5, PALETTE.route, 0.97);
+    return;
+  }
+
   const main = route.wasEstimate
     ? 'COURSE ≈' + route.fuelEstimate + ' FUEL (WAS ' + route.wasEstimate + ')'
     : 'COURSE ≈' + route.fuelEstimate + ' FUEL';
@@ -1451,26 +1595,41 @@ export function drawSurveyShip(ctx, state) {
       { x: ship.x - ux * 92 + perpX * 36, y: ship.y - uy * 92 + perpY * 36 },
       { x: ship.x + ux * 30 + perpX * 60, y: ship.y + uy * 30 + perpY * 60 },
     ];
-    const south = [
-      { x: ship.x - 195, y: ship.y + 200 },
-      { x: ship.x - 230, y: ship.y + 165 },
-      { x: ship.x - 255, y: ship.y + 140 },
-      { x: ship.x - 180, y: ship.y + 100 },
-      { x: ship.x - 140, y: ship.y + 80 },
-      { x: ship.x - ux * 30, y: ship.y + 88 },
-      { x: ship.x - perpX * 78 - ux * 18, y: ship.y - perpY * 78 - uy * 18 },
-      { x: ship.x - perpX * 92 + ux * 26, y: ship.y - perpY * 92 + uy * 26 },
-      { x: ship.x + 92, y: ship.y + 64 },
-    ];
+    const south = state.slimCover
+      ? [
+        { x: ship.x - 160, y: ship.y + 160 },
+        { x: ship.x - 230, y: ship.y + 165 },
+        { x: ship.x - 255, y: ship.y + 140 },
+        { x: ship.x - 180, y: ship.y + 100 },
+        { x: ship.x - 140, y: ship.y + 80 },
+        { x: ship.x - ux * 30, y: ship.y + 88 },
+        { x: ship.x - perpX * 78 - ux * 18, y: ship.y - perpY * 78 - uy * 18 },
+        { x: ship.x - perpX * 92 + ux * 26, y: ship.y - perpY * 92 + uy * 26 },
+        { x: ship.x + 92, y: ship.y + 64 },
+      ]
+      : [
+        { x: ship.x - 195, y: ship.y + 200 },
+        { x: ship.x - 230, y: ship.y + 165 },
+        { x: ship.x - 255, y: ship.y + 140 },
+        { x: ship.x - 180, y: ship.y + 100 },
+        { x: ship.x - 140, y: ship.y + 80 },
+        { x: ship.x - ux * 30, y: ship.y + 88 },
+        { x: ship.x - perpX * 78 - ux * 18, y: ship.y - perpY * 78 - uy * 18 },
+        { x: ship.x - perpX * 92 + ux * 26, y: ship.y - perpY * 92 + uy * 26 },
+        { x: ship.x + 92, y: ship.y + 64 },
+      ];
     const candidates = bannerLive ? [...south, ...north] : [...north, ...south];
     const price = courseLabelPosition(state);
-    // Clear means clear of the whole pill and the whole world name,
-    // not just their centres: the tag is ~56px wide, the price pill
-    // ~240px, a focal world name ~170px.
-    const clear = (c) => c.y >= 96 && c.y <= MAP_HEIGHT - 24 && c.x >= 64 && c.x <= MAP_WIDTH - 64
+    // Cover clearance includes the derelict at 258,348. Later frames
+    // preserve r8's candidate and clearance logic exactly.
+    const clear = (c) => c.y >= 96 && c.y <= MAP_HEIGHT - 24
+      && c.x >= 64 && c.x <= MAP_WIDTH - 64
       && state.sites.every((s) => Math.hypot(c.x - s.x, c.y - s.y) > 76
-        && (Math.abs(c.x - s.x) > 118 || c.y < s.y - s.radius - 52 || c.y > s.y - s.radius - 4))
-      && (!price || Math.abs(c.x - price.x) > 172 || Math.abs(c.y - price.y) > 30);
+        && (Math.abs(c.x - s.x) > 118
+          || c.y < s.y - s.radius - 52
+          || c.y > s.y - s.radius - 4))
+      && (!price || Math.abs(c.x - price.x) > 172 || Math.abs(c.y - price.y) > 30)
+      && (!state.slimCover || Math.hypot(c.x - 258, c.y - 348) > 70);
     const tag = candidates.find(clear) || candidates[0];
     drawMapLabel(ctx, 'MOTH', tag.x, tag.y, 16, PALETTE.shipCore, 'center', 1);
   } else {
@@ -1662,11 +1821,14 @@ export function drawShipTrail(ctx, state) {
 
 // Contract markers on the map: a gold diamond over a delivery target, a
 // pulsing red ring on a race target — the board's pull, made visible.
+// The slim cover leaves the diamond to speak alone; its contract line
+// already names the destination, reward and deadline.
 export function drawContractMarkers(ctx, state) {
   for (const contract of state.contracts.slots) {
     if (contract.status !== 'active') continue;
     const target = contractTargetSite(state, contract);
     if (!target) continue;
+
     if (contract.kind === 'deliver') {
       const bob = Math.sin(state.time * 2.4) * 3;
       const cx = target.x - target.radius - 16;
@@ -1680,16 +1842,10 @@ export function drawContractMarkers(ctx, state) {
       ctx.lineTo(cx - 8, cy);
       ctx.closePath();
       ctx.stroke();
-      // The pill rides beside the diamond, on the side away from the
-      // planet's name: west for eastern targets, east for western ones.
-      // On the cover frame the diamond carries the reward itself — the
-      // far world's pull, priced on the chart where the route bends.
+
       if (!state.slimCover) {
         const pillX = target.x > 450 ? cx - 54 : cx + 54;
         drawPillLabel(ctx, 'DELIVER', pillX, cy, 11, PALETTE.route, 0.45);
-      } else {
-        const pillX = target.x > 450 ? cx - 92 : cx + 92;
-        drawPillLabel(ctx, '◆' + contract.reward.salvage + (contract.reward.fuel ? ' +' + contract.reward.fuel + 'F' : ''), pillX, cy, 15, PALETTE.route, 0.95);
       }
     } else if (contract.kind === 'race' && !target.recorded && !target.swallowed) {
       const pulse = 1 + 0.08 * Math.sin(state.time * 4);
@@ -1700,12 +1856,18 @@ export function drawContractMarkers(ctx, state) {
       ctx.arc(target.x, target.y, (target.radius + 14) * pulse, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      // East of the disc, under the scan percent: the race stakes without
-      // crowding the focal pair or the southern labels. The cover frame
-      // keeps the pulsing ring and drops the words — the front clock in
-      // the console carries the deadline there.
+
       if (!state.slimCover) {
-        drawMapLabel(ctx, 'BEFORE NOISE', target.x + target.radius + 78, target.y + 72, 11.5, PALETTE.danger, 'center', 0.55);
+        drawMapLabel(
+          ctx,
+          'BEFORE NOISE',
+          target.x + target.radius + 78,
+          target.y + 72,
+          11.5,
+          PALETTE.danger,
+          'center',
+          0.55,
+        );
       }
     }
   }
@@ -1804,16 +1966,18 @@ function drawDerelict(ctx, state) {
 // dry, the front inside two minutes, a lane ridden at speed. They are
 // sized so the decision survives the contact sheet's thumbnails.
 export function drawEventChips(ctx, state) {
+  if (state.slimCover) return;
+
   const route = state.route;
-  // Reprice chip: a discovery or fitting just cut the course — the
-  // before/after at thumbnail scale. The cover keeps its calm (its
-  // route card carries the repricing); the later frames shout it.
-  if (!state.slimCover && route && route.wasEstimate && route.wasEstimate - route.fuelEstimate >= 1) {
+  if (route && route.wasEstimate && route.wasEstimate - route.fuelEstimate >= 1) {
     const label = courseLabelPosition(state);
     const target = route.targetId === 'home'
       ? 'HOME'
-      : (state.sites.find((s) => s.id === route.targetId) || {}).name || 'ROUTE';
-    const clearOf = (cx, cy) => state.sites.every((s) => Math.hypot(cx - s.x, cy - s.y) > s.radius + 84)
+      : (state.sites.find((site) => site.id === route.targetId) || {}).name
+        || 'ROUTE';
+    const clearOf = (cx, cy) => state.sites.every(
+      (site) => Math.hypot(cx - site.x, cy - site.y) > site.radius + 84,
+    )
       && Math.hypot(cx - state.ship.x, cy - state.ship.y) > 130
       && cy > 140;
     const spots = [
@@ -1827,23 +1991,43 @@ export function drawEventChips(ctx, state) {
     for (const [sx, sy] of spots) {
       const cx = Math.max(190, Math.min(MAP_WIDTH - 190, sx));
       const cy = Math.max(150, Math.min(MAP_HEIGHT - 60, sy));
-      if (clearOf(cx, cy)) { spot = [cx, cy]; break; }
+      if (clearOf(cx, cy)) {
+        spot = [cx, cy];
+        break;
+      }
     }
-    drawBigChip(ctx, spot[0], spot[1], target + ' COURSE', route.wasEstimate + '→' + route.fuelEstimate + ' FUEL', PALETTE.scan, '#8ef7c1');
+    drawBigChip(
+      ctx,
+      spot[0],
+      spot[1],
+      target + ' COURSE',
+      route.wasEstimate + '→' + route.fuelEstimate + ' FUEL',
+      PALETTE.scan,
+      '#8ef7c1',
+    );
   }
-  // Low-fuel chip: tanks at ten or under — the warning rides with the
-  // ship, not buried in a panel row.
+
   if (state.fuel <= 10 && state.mode === 'play') {
     const ship = state.ship;
     const cx = Math.max(170, Math.min(MAP_WIDTH - 170, ship.x + 170));
     const cy = Math.max(160, Math.min(MAP_HEIGHT - 70, ship.y - 110));
-    drawBigChip(ctx, cx, cy, 'LOW FUEL — DOCK NOW', 'FUEL ' + Math.round(state.fuel), PALETTE.danger, '#ffd8de');
+    drawBigChip(
+      ctx,
+      cx,
+      cy,
+      'LOW FUEL — DOCK NOW',
+      'FUEL ' + Math.round(state.fuel),
+      PALETTE.danger,
+      '#ffd8de',
+    );
   }
-  // Front chip: inside two minutes the wall itself carries the clock,
-  // with a leader line tying the number to the noise it counts.
+
   const eta = frontEtaSeconds(state);
   if (eta < 120 && state.mode === 'play') {
-    const cx = Math.max(200, Math.min(MAP_WIDTH - 200, state.front.x + 320));
+    const cx = Math.max(
+      200,
+      Math.min(MAP_WIDTH - 200, state.front.x + 320),
+    );
     const cy = MAP_HEIGHT - 120;
     ctx.strokeStyle = 'rgba(255,107,114,0.6)';
     ctx.lineWidth = 2;
@@ -1851,7 +2035,15 @@ export function drawEventChips(ctx, state) {
     ctx.moveTo(cx - 90, cy);
     ctx.lineTo(state.front.x + 6, cy);
     ctx.stroke();
-    drawBigChip(ctx, cx, cy, 'NOISE FRONT', formatClock(eta), PALETTE.danger, '#ffd8de');
+    drawBigChip(
+      ctx,
+      cx,
+      cy,
+      'NOISE FRONT',
+      formatClock(eta),
+      PALETTE.danger,
+      '#ffd8de',
+    );
   }
 }
 
