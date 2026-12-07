@@ -10,14 +10,16 @@
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
+const rootDir = dirname(fileURLToPath(import.meta.url));
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
 mkdirSync(outputDir, { recursive: true });
-cpSync('game', join(outputDir, 'game'), { recursive: true });
-cpSync('screenshots', join(outputDir, 'screenshots'), { recursive: true });
+cpSync(join(rootDir, 'game'), join(outputDir, 'game'), { recursive: true });
+cpSync(join(rootDir, 'screenshots'), join(outputDir, 'screenshots'), { recursive: true });
 
 const dossier = buildDossier(outputDir, {
   text_max_bytes: 163840,
