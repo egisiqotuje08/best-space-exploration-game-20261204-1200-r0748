@@ -1,455 +1,217 @@
-// hud-cover.js — the slim cover console: one calm column under a
-// singular focal pair. Title, objective, harmonics, tanks, the front
-// clock, the BELLWETHER card with its 68px scan ring and WAS→NOW
-// course, one contract line, one market line quoting WAS→NOW, and the
-// two-line ship log. The full board, Choirworks and market detail
-// carry their depth evidence in the discovery and lane frames.
+// hud-cover.js — the slim cover console.
+//
+// The cover frame has one job: the ship and Bellwether read as a single
+// focal pair in under a second, with the route's price change legible
+// at thumbnail scale. So this console shows less, larger: the objective,
+// the harmonics aboard, the tanks, the front clock, one world card with
+// its WAS→NOW course, exactly one contract line, exactly one market
+// WAS→NOW line, and a two-line ship log. The full contract board, the
+// Choirworks grid and the market detail prove themselves in the frames
+// that follow; nothing here is hidden from the player, only sequenced.
+//
+// Every line that could clip the panel edge is drawn as coloured
+// segments under one shared fit size, so the market line ends inside
+// the column by construction, never by luck.
 
-import { PANEL_X, distanceBetween } from './world-star-map.js';
-import { PALETTE } from './render-map.js';
-import { frontEtaSeconds, formatClock } from './dissonance-front.js';
-import { HARMONICS_TO_WIN, selectedSite, siteToneIsNamed } from './discoveries.js';
-import { scanProgressPercent, siteInScanRange } from './scan-pulse.js';
-import { scanRange } from './upgrades.js';
-import { marketQuotes, arrowGlyph } from './market.js';
+import { CANVAS_HEIGHT, distanceBetween } from './world-star-map.js';
+import { selectedSite } from './discoveries.js';
+import { arrowGlyph, marketQuotes } from './market.js';
+import { SCAN, scanProgressPercent } from './scan-pulse.js';
+import { MAP_COLORS } from './render-map.js';
 import {
-  contractTitle,
-  contractRewardText,
-  contractDeadlineText,
-} from './contracts.js';
+  CONTENT_W,
+  CONTENT_X,
+  courseWasNow,
+  drawControlsFooter,
+  drawFrontClock,
+  drawHarmonicsRow,
+  drawObjectiveStrip,
+  drawPanelBackground,
+  drawPanelTitle,
+  drawSegmentedLine,
+  drawShipLog,
+  drawTankBar,
+  fitFontSize,
+  hudFont,
+} from './hud-panels.js';
 
-const CX = PANEL_X + 22;
-const CW = 336;
-const INSET = '#17283a';
-const EDGE = '#2a4a5e';
-const FONT = '"Segoe UI", Arial, sans-serif';
-const LOG_TAG_COLORS = {
-  TONE: '#75e0bb', LANE: '#5fe8c8', CHART: '#8bc7e8', CACHE: '#f4c56a',
-  QUIET: '#b9c8cf', WARN: '#ff6b72', SHIP: '#91a8b6', CONTRACT: '#f4c56a',
-  UPGRADE: '#75e0bb', MARKET: '#e8b36a',
-};
-
-function setFont(ctx, size, bold) {
-  ctx.font = (bold ? 'bold ' : '') + size + 'px ' + FONT;
-}
-
-function text(ctx, str, x, y, size, color, align, bold) {
-  setFont(ctx, size, bold);
-  ctx.textAlign = align || 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = color;
-  ctx.fillText(String(str), x, y);
-}
-
-function measure(ctx, str, size, bold) {
-  setFont(ctx, size, bold);
-  return ctx.measureText(String(str)).width;
-}
-
-function fittedSize(ctx, str, maxWidth, start, min, bold) {
-  let size = start;
-  while (size > min && measure(ctx, str, size, bold) > maxWidth) size -= 0.25;
-  return size;
-}
-
-function fittedText(ctx, str, maxWidth, size, bold) {
-  const value = String(str);
-  if (measure(ctx, value, size, bold) <= maxWidth) return value;
-  let clipped = value;
-  while (clipped.length > 1 && measure(ctx, clipped + '…', size, bold) > maxWidth) {
-    clipped = clipped.slice(0, -1);
-  }
-  return clipped + '…';
-}
-
-function fittedLine(ctx, str, x, y, maxWidth, start, min, color, align, bold) {
-  const size = fittedSize(ctx, str, maxWidth, start, min, bold);
-  const safe = fittedText(ctx, str, maxWidth, size, bold);
-  text(ctx, safe, x, y, size, color, align, bold);
-  return size;
-}
-
-function hairline(ctx, y) {
-  ctx.fillStyle = EDGE;
-  ctx.fillRect(CX, y, CW, 1.2);
-}
-
-function card(ctx, x, y, w, h, border) {
-  ctx.fillStyle = INSET;
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = border || EDGE;
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(x, y, w, h);
-}
-
-export function drawCoverConsole(ctx, state) {
-  drawHeader(ctx, state);
-  drawHarmonics(ctx, state);
-  drawResourceBar(ctx, 'FUEL', state.fuel, 100, 184,
-    state.fuel <= 22 ? PALETTE.danger : PALETTE.route);
-  drawResourceBar(ctx, 'HULL', state.hull,
-    state.upgrades['choir-plating'] ? 125 : 100, 216,
-    state.hull <= 30 ? PALETTE.danger : PALETTE.good);
-  drawFrontClock(ctx, state);
-  drawSiteCard(ctx, state);
-  drawContractLine(ctx, state);
-  drawMarketLine(ctx, state);
-  drawShipLog(ctx, state);
-  fittedLine(
-    ctx,
-    'WASD THRUST · SPACE SCAN · CLICK PLOT · TAB NEXT · R RESTART',
-    CX + CW / 2,
-    700,
-    CW,
-    10.5,
-    8.5,
-    PALETTE.muted,
-    'center',
-    false,
-  );
-}
-
-function drawHeader(ctx, state) {
-  fittedLine(ctx, 'THE QUIET CHOIR', CX, 30, CW, 24, 20, PALETTE.ink, 'left', true);
-
-  card(ctx, CX, 52, CW, 32, PALETTE.route);
-  const remaining = HARMONICS_TO_WIN - state.harmonics.length;
-  const objective = remaining > 0
-    ? 'RECORD 5 HARMONICS — DOCK HOME'
-    : '5 HARMONICS — DOCK AT HOME NOW';
-  fittedLine(
-    ctx,
-    objective,
-    CX + CW / 2,
-    68,
-    CW - 20,
-    14,
-    11,
-    remaining > 0 ? '#ffe9b8' : PALETTE.good,
-    'center',
-    true,
-  );
-}
-
-function drawHarmonics(ctx, state) {
-  text(ctx, 'HARMONICS', CX, 108, 13.5, PALETTE.muted, 'left', true);
-  text(
-    ctx,
-    state.harmonics.length + ' / ' + HARMONICS_TO_WIN,
-    CX + CW,
-    108,
-    21,
-    PALETTE.ink,
-    'right',
-    true,
-  );
-
-  for (let i = 0; i < HARMONICS_TO_WIN; i++) {
-    const ringX = CX + 12 + i * 34;
-    const ringY = 132;
-    const tone = state.harmonics[i];
-    const site = tone ? state.sites.find((item) => item.tone === tone) : null;
-
-    ctx.strokeStyle = site ? site.toneColor : '#3d5a6e';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(ringX, ringY, 10, 0, Math.PI * 2);
-    ctx.stroke();
-
-    if (!site) continue;
-    ctx.save();
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([3, 4]);
-    ctx.beginPath();
-    ctx.arc(ringX, ringY, 13.5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.fillStyle = site.toneColor;
-    ctx.beginPath();
-    ctx.arc(ringX, ringY, 4.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const names = state.harmonics.length
-    ? state.harmonics.join(' · ')
-    : 'none recorded yet';
-  fittedLine(ctx, names, CX, 154, CW, 12, 10, PALETTE.muted, 'left', false);
-}
-
-function drawResourceBar(ctx, label, value, max, y, color) {
-  text(ctx, label, CX, y, 13.5, PALETTE.muted, 'left', true);
-  fittedLine(
-    ctx,
-    String(Math.round(value)),
-    CX + CW,
-    y,
-    72,
-    22,
-    18,
-    color,
-    'right',
-    true,
-  );
-
-  const barY = y + 10;
-  ctx.fillStyle = '#0a1622';
-  ctx.fillRect(CX, barY, CW, 8);
-  ctx.fillStyle = color;
-  ctx.fillRect(CX, barY, CW * Math.max(0, Math.min(max, value)) / max, 8);
-  ctx.strokeStyle = EDGE;
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(CX, barY, CW, 8);
-}
-
-function drawFrontClock(ctx, state) {
-  const eta = frontEtaSeconds(state);
-  const clock = formatClock(eta);
-  const clockWidth = Math.max(82, measure(ctx, clock, 29, true));
-  fittedLine(
-    ctx,
-    'NOISE FRONT REACHES HOME IN',
-    CX,
-    258,
-    CW - clockWidth - 12,
-    13,
-    9.5,
-    PALETTE.muted,
-    'left',
-    true,
-  );
-  text(
-    ctx,
-    clock,
-    CX + CW,
-    258,
-    29,
-    eta < 60 ? PALETTE.danger : '#ffb3b8',
-    'right',
-    true,
-  );
-}
-
-function drawSiteCard(ctx, state) {
-  const y = 286;
-  const h = 158;
-  card(ctx, CX, y, CW, h);
-
+// The cover's world card: the selected world, its scan dial at 68 px,
+// and the course priced WAS→NOW in one breath.
+function drawCoverSiteCard(ctx, state, y) {
   const site = selectedSite(state);
-  const textX = CX + 14;
-  const ringX = CX + CW - 49;
-  const ringY = y + 76;
-  const textWidth = ringX - 43 - textX - 8;
-
-  if (!site) {
-    fittedLine(
-      ctx,
-      'NO COURSE PLOTTED',
-      textX,
-      y + 34,
-      textWidth,
-      18,
-      13,
-      PALETTE.ink,
-      'left',
-      true,
-    );
-    fittedLine(
-      ctx,
-      'Click a world to plot a priced course.',
-      textX,
-      y + 62,
-      textWidth,
-      13,
-      10,
-      PALETTE.muted,
-      'left',
-      false,
-    );
-    drawScanRing(ctx, state, site, ringX, ringY);
-    return;
-  }
-
-  const distance = Math.round(
-    distanceBetween(state.ship.x, state.ship.y, site.x, site.y),
-  );
-  const toneState = site.recorded
-    ? 'TONE ' + site.tone + ' — RECORDED'
-    : siteToneIsNamed(state, site)
-      ? 'TONE ' + site.tone + ' — UNRECORDED'
-      : 'TONE UNRECORDED';
-  const route = state.route && state.route.targetId === site.id
-    ? state.route
-    : null;
-  const course = route
-    ? route.wasEstimate
-      ? 'COURSE WAS ' + route.wasEstimate + ' → NOW ' + route.fuelEstimate + ' FUEL'
-      : 'COURSE NOW ' + route.fuelEstimate + ' FUEL'
-    : 'COURSE —';
-  const toll = route && route.toll !== undefined
-    ? route.toll
-    : marketQuotes(state).toll.now;
-
-  fittedLine(ctx, site.name, textX, y + 28, textWidth, 20, 15, PALETTE.ink, 'left', true);
-  fittedLine(
-    ctx,
-    site.kindLabel + ' · ' + distance + ' PX OUT',
-    textX,
-    y + 52,
-    textWidth,
-    13,
-    10,
-    PALETTE.muted,
-    'left',
-    true,
-  );
-  fittedLine(ctx, toneState, textX, y + 76, textWidth, 13, 10, site.toneColor, 'left', true);
-  fittedLine(ctx, course, textX, y + 108, textWidth, 15, 10.5, PALETTE.route, 'left', true);
-  fittedLine(
-    ctx,
-    'TOLL ◆' + toll + ' · SCAN −6F · DRIFT FREE',
-    textX,
-    y + 134,
-    textWidth,
-    11.5,
-    9,
-    PALETTE.muted,
-    'left',
-    false,
-  );
-  drawScanRing(ctx, state, site, ringX, ringY);
-}
-
-function drawScanRing(ctx, state, site, cx, cy) {
-  const r = 34;
-  ctx.strokeStyle = 'rgba(101, 230, 224, 0.4)';
+  const cardH = 134;
+  ctx.save();
+  ctx.strokeStyle = MAP_COLORS.panelLine;
   ctx.lineWidth = 1.4;
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(angle) * (r + 5), cy + Math.sin(angle) * (r + 5));
-    ctx.lineTo(cx + Math.cos(angle) * (r + 9), cy + Math.sin(angle) * (r + 9));
-    ctx.stroke();
+  ctx.strokeRect(CONTENT_X, y, CONTENT_W, cardH);
+  ctx.fillStyle = 'rgba(13, 34, 48, 0.55)';
+  ctx.fillRect(CONTENT_X, y, CONTENT_W, cardH);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  if (!site) {
+    hudFont(ctx, 15, 700);
+    ctx.fillStyle = MAP_COLORS.muted;
+    ctx.fillText('No world selected', CONTENT_X + 14, y + 28);
+    ctx.restore();
+    return y + cardH + 12;
   }
-  ctx.strokeStyle = '#22384c';
-  ctx.lineWidth = 6;
+  const dist = distanceBetween(state.ship.x, state.ship.y, site.x, site.y);
+  const outPx = Math.max(0, Math.round(dist - 16));
+  const priced = courseWasNow(state);
+  const scanningThis = state.scan.active && state.scan.siteId === site.id;
+  hudFont(ctx, 20, 800);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(site.name, CONTENT_X + 14, y + 24);
+  hudFont(ctx, 12, 600);
+  ctx.fillStyle = MAP_COLORS.muted;
+  ctx.fillText(site.kindLabel + ' · ' + outPx + ' PX OUT', CONTENT_X + 14, y + 46);
+  hudFont(ctx, 13, 700);
+  if (site.swallowed) {
+    ctx.fillStyle = MAP_COLORS.pink;
+    ctx.fillText('SWALLOWED BY THE NOISE', CONTENT_X + 14, y + 67);
+  } else if (site.recorded) {
+    ctx.fillStyle = site.toneColor;
+    ctx.fillText('TONE RECORDED: ' + site.tone, CONTENT_X + 14, y + 67);
+  } else {
+    ctx.fillStyle = MAP_COLORS.goldBright;
+    ctx.fillText(state.allTonesNamed ? 'TONE: ' + site.tone : 'TONE UNRECORDED', CONTENT_X + 14, y + 67);
+  }
+  if (priced && state.course.targetId === site.id) {
+    const courseText = priced.was !== priced.now
+      ? 'COURSE WAS ' + priced.was + ' → NOW ' + priced.now + ' FUEL'
+      : 'COURSE ≈' + priced.now + ' FUEL';
+    hudFont(ctx, fitFontSize(ctx, courseText, CONTENT_W - 116, 16, 800), 800);
+    ctx.fillStyle = MAP_COLORS.goldBright;
+    ctx.fillText(courseText, CONTENT_X + 14, y + 91);
+    hudFont(ctx, 11.5, 600);
+    ctx.fillStyle = MAP_COLORS.muted;
+    const tollText = priced.toll ? 'TOLL ◆' + priced.toll + ' · ' : '';
+    ctx.fillText(tollText + 'SCAN −' + SCAN.fuelCost + 'F · DRIFT FREE', CONTENT_X + 14, y + 112);
+  } else {
+    hudFont(ctx, 12, 600);
+    ctx.fillStyle = MAP_COLORS.muted;
+    const hint = 'Hazard: ' + site.hazard;
+    hudFont(ctx, fitFontSize(ctx, hint, CONTENT_W - 116, 12, 600), 600);
+    ctx.fillText(hint, CONTENT_X + 14, y + 95);
+  }
+  if (scanningThis) {
+    const cx = CONTENT_X + CONTENT_W - 52;
+    const cy = y + 58;
+    const radius = 34;
+    ctx.strokeStyle = 'rgba(87, 230, 224, 0.25)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = MAP_COLORS.cyan;
+    ctx.shadowColor = MAP_COLORS.cyan;
+    ctx.shadowBlur = 7;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + state.scan.progress * Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.textAlign = 'center';
+    hudFont(ctx, 19, 800);
+    ctx.fillStyle = MAP_COLORS.cyan;
+    ctx.fillText(scanProgressPercent(state) + '%', cx, cy);
+    hudFont(ctx, 9.5, 800);
+    ctx.fillText('SCANNING', cx, cy + radius + 13);
+  }
+  ctx.restore();
+  return y + cardH + 12;
+}
+
+// One contract line: the pull that matters most, reward and deadline
+// never shrunk below legibility.
+function drawCoverContractLine(ctx, state, y) {
+  const contract = state.contracts.slots.find((slot) => slot.status === 'active');
+  ctx.save();
+  ctx.strokeStyle = 'rgba(29, 58, 74, 0.9)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.moveTo(CONTENT_X, y - 13);
+  ctx.lineTo(CONTENT_X + CONTENT_W, y - 13);
   ctx.stroke();
-  if (state.scan.active) {
-    ctx.strokeStyle = PALETTE.scan;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + state.scan.progress * Math.PI * 2);
-    ctx.stroke();
-    text(ctx, scanProgressPercent(state) + '%', cx, cy, 16, PALETTE.scan, 'center', true);
-    text(ctx, 'SCANNING', cx, cy + r + 14, 10.5, PALETTE.scan, 'center', true);
-    return;
+  if (!contract) {
+    hudFont(ctx, 12.5, 600);
+    ctx.fillStyle = MAP_COLORS.faint;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CONTRACT: board clear — the choir owes you nothing.', CONTENT_X, y);
+    ctx.restore();
+    return y + 22;
   }
-  if (site && !site.recorded && !site.swallowed) {
-    const dist = distanceBetween(state.ship.x, state.ship.y, site.x, site.y);
-    const range = scanRange(state);
-    const frac = Math.max(0, Math.min(1, 1 - dist / (range * 1.6)));
-    const inRange = siteInScanRange(state, site);
-    ctx.strokeStyle = inRange ? PALETTE.good : '#3d5a6e';
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
-    ctx.stroke();
-    text(ctx, Math.round(dist) + 'px', cx, cy, 14, inRange ? PALETTE.good : PALETTE.muted, 'center', true);
-    text(ctx, inRange ? 'IN RANGE' : 'RANGE ' + range, cx, cy + r + 14, 10.5, inRange ? PALETTE.good : PALETTE.muted, 'center', true);
-    return;
+  const target = contract.kind === 'deliver'
+    ? state.sites.find((site) => site.id === contract.targetId)
+    : contract.kind === 'race'
+      ? state.sites.find((site) => site.id === contract.siteId)
+      : null;
+  let title;
+  if (contract.kind === 'deliver') {
+    title = contract.tone.replace(/^THE /, '') + ' → ' + (target ? target.name : '?');
+  } else if (contract.kind === 'race') {
+    title = 'RECORD ' + (target ? target.tone : '?') + ' BEFORE NOISE';
+  } else {
+    title = 'CHART ' + contract.goal + ' WORLDS';
   }
-  text(ctx, '—', cx, cy, 15, PALETTE.muted, 'center', true);
-  text(ctx, 'RESONANCE', cx, cy + r + 14, 10.5, PALETTE.muted, 'center', true);
+  const reward = '◆' + contract.reward.salvage +
+    (contract.reward.fuel ? ' +' + contract.reward.fuel + 'F' : '') +
+    (contract.reward.hull ? ' +' + contract.reward.hull + 'H' : '');
+  const deadline = contract.kind === 'deliver'
+    ? ' · by ' + Math.floor(contract.deadline / 60).toString().padStart(2, '0') + ':' + (contract.deadline % 60).toString().padStart(2, '0')
+    : contract.kind === 'race' ? ' · before noise' : ' · open';
+  drawSegmentedLine(ctx, [
+    { text: 'CONTRACT: ', color: MAP_COLORS.muted },
+    { text: title + ' ', color: '#ffffff' },
+    { text: reward, color: MAP_COLORS.goldBright },
+    { text: deadline, color: MAP_COLORS.muted },
+  ], CONTENT_X, y, CONTENT_W, 12.5, 700);
+  ctx.restore();
+  return y + 24;
 }
 
-function drawContractLine(ctx, state) {
-  hairline(ctx, 466);
-  const contract = state.contracts.slots.find((item) => item.status === 'active')
-    || state.contracts.slots[0];
-  if (!contract) return;
-  // One line, measured: the title trims its verb first; the reward and
-  // the deadline keep full size — they are the decision.
-  let size = 12.5;
-  let title = contractTitle(state, contract);
-  const tail = ' ' + contractRewardText(contract);
-  const deadline = ' · ' + contractDeadlineText(state, contract);
-  const total = () => measure(ctx, 'CONTRACT: ', size, true) + measure(ctx, title, size, true)
-    + measure(ctx, tail, size, true) + measure(ctx, deadline, size, false);
-  if (total() > CW && title.startsWith('Carry ')) title = title.slice('Carry '.length);
-  if (total() > CW && title.startsWith('THE ')) title = title.slice('THE '.length);
-  while (total() > CW && size > 11) size -= 0.25;
-  let x = CX;
-  const y = 488;
-  const seg = (str, color, bold) => {
-    text(ctx, str, x, y, size, color, 'left', bold);
-    x += measure(ctx, str, size, bold);
-  };
-  seg('CONTRACT: ', PALETTE.muted, true);
-  seg(title, PALETTE.ink, true);
-  seg(tail, PALETTE.route, true);
-  seg(deadline, PALETTE.muted, false);
-}
-
-function drawMarketLine(ctx, state) {
-  hairline(ctx, 510);
+// One market line, WAS→NOW in both directions at once: the cache pays
+// more, the toll climbs, home fuel cheapens — three route pressures in
+// a single breath, each segment in its own colour.
+function drawCoverMarketLine(ctx, state, y) {
   const quotes = marketQuotes(state);
-  const parts = [
-    ['MARKET: ', PALETTE.muted, true],
-    ['CACHE +' + quotes.cache.was + '→' + quotes.cache.now + 'F ' + arrowGlyph(quotes.cache), PALETTE.good, true],
-    [' · ', PALETTE.muted, false],
-    ['TOLL ◆' + quotes.toll.was + '→' + quotes.toll.now + ' ' + arrowGlyph(quotes.toll), PALETTE.lane, true],
-    [' · ', PALETTE.muted, false],
-    ['FUEL ' + quotes.fuel.was + '→' + quotes.fuel.now + 'F/◆ ' + arrowGlyph(quotes.fuel), PALETTE.route, true],
-  ];
-  const whole = parts.map((part) => part[0]).join('');
-  const size = fittedSize(ctx, whole, CW, 12.5, 9, true);
-  let x = CX;
-  for (const [str, color, bold] of parts) {
-    text(ctx, str, x, 532, size, color, 'left', bold);
-    x += measure(ctx, str, size, bold);
-  }
+  ctx.save();
+  ctx.strokeStyle = 'rgba(29, 58, 74, 0.9)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(CONTENT_X, y - 13);
+  ctx.lineTo(CONTENT_X + CONTENT_W, y - 13);
+  ctx.stroke();
+  const cacheColor = quotes.cache.now >= quotes.cache.was ? MAP_COLORS.good : MAP_COLORS.warn;
+  const tollColor = quotes.toll.now <= quotes.toll.was ? MAP_COLORS.cyan : MAP_COLORS.goldBright;
+  const fuelColor = quotes.fuel.now >= quotes.fuel.was ? MAP_COLORS.good : MAP_COLORS.cyan;
+  drawSegmentedLine(ctx, [
+    { text: 'MARKET: ', color: MAP_COLORS.muted },
+    { text: 'CACHE +' + quotes.cache.was + '→' + quotes.cache.now + 'F ' + arrowGlyph(quotes.cache), color: cacheColor },
+    { text: ' · ', color: MAP_COLORS.faint },
+    { text: 'TOLL ◆' + quotes.toll.was + '→' + quotes.toll.now + ' ' + arrowGlyph(quotes.toll), color: tollColor },
+    { text: ' · ', color: MAP_COLORS.faint },
+    { text: 'FUEL ' + quotes.fuel.was + '→' + quotes.fuel.now + 'F/◆ ' + arrowGlyph(quotes.fuel), color: fuelColor },
+  ], CONTENT_X, y, CONTENT_W, 12.5, 700);
+  ctx.restore();
+  return y + 24;
 }
 
-function drawShipLog(ctx, state) {
-  hairline(ctx, 568);
-  text(ctx, 'SHIP LOG', CX, 590, 13, PALETTE.ink, 'left', true);
-  text(ctx, 'NEWEST FINDS', CX + CW, 590, 10, PALETTE.muted, 'right', false);
+// ------------------------------------------------------------- slim panel
 
-  const entries = state.log.slice(-2).reverse();
-  entries.forEach((entry, index) => {
-    const y = 616 + index * 23;
-    const tag = String(entry.tag || 'LOG');
-    const clock = formatClock(entry.at || 0);
-    const tagWidth = Math.max(42, measure(ctx, tag, 11.5, true));
-    const clockWidth = measure(ctx, clock, 10.5, false);
-    const bodyX = CX + tagWidth + 10;
-    const bodyWidth = CW - tagWidth - clockWidth - 20;
-
-    fittedLine(
-      ctx,
-      tag,
-      CX,
-      y,
-      tagWidth,
-      11.5,
-      9,
-      LOG_TAG_COLORS[tag] || PALETTE.muted,
-      'left',
-      true,
-    );
-    fittedLine(
-      ctx,
-      entry.text,
-      bodyX,
-      y,
-      bodyWidth,
-      12.5,
-      9.5,
-      PALETTE.ink,
-      'left',
-      false,
-    );
-    text(ctx, clock, CX + CW, y, 10.5, PALETTE.muted, 'right', false);
-  });
+export function drawSlimHud(ctx, state) {
+  state.hudHits = [];
+  drawPanelBackground(ctx);
+  let y = drawPanelTitle(ctx, 34);
+  y = drawObjectiveStrip(ctx, state, y + 2);
+  y = drawHarmonicsRow(ctx, state, y + 8, { countSize: 24 });
+  y = drawTankBar(ctx, 'FUEL', state.fuel, 100, '#e8b36a', y + 6, { numberSize: 22, alarm: state.fuel <= 10 });
+  y = drawTankBar(ctx, 'HULL', state.hull, 100, MAP_COLORS.cyan, y + 4, { numberSize: 22, alarm: state.hull <= 25 });
+  y = drawFrontClock(ctx, state, y + 8, { clockSize: 29 });
+  y = drawCoverSiteCard(ctx, state, y + 8);
+  y = drawCoverContractLine(ctx, state, y + 12);
+  y = drawCoverMarketLine(ctx, state, y + 10);
+  y = drawShipLog(ctx, state, y + 12, 2, { size: 12.5 });
+  drawControlsFooter(ctx, CANVAS_HEIGHT - 16);
+  return y;
 }

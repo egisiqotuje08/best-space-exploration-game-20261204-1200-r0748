@@ -1,497 +1,861 @@
-// main-game.js — THE QUIET CHOIR. Boots the canvas, owns the game state,
-// steps the simulation (flight, scans, discoveries, the front, the market,
-// the contract board), and hands each frame to the map renderer and the
-// survey console.
+// main-game.js — the survey itself: state, loop, and wiring.
+//
+// This module owns the run. It builds the game state from the system
+// catalogue, steps the simulation (flight, scan, discoveries, contracts,
+// market, front), resolves clicks against worlds and console buttons,
+// charges lane tolls as the ship enters a current, and decides the win
+// and the losses. Rendering is delegated: render-map.js draws the chart,
+// hud-panels.js the full console, hud-cover.js the slim cover console.
+//
+// Two headless doors ride along for the entry's own verification:
+// ?shot=<name> renders one frozen staging scene, and ?test=1 drives
+// the real simulation through seventeen scripted checks and writes the
+// verdict into #test-results and the document title.
 
 import {
-  createSiteCatalogue, createGravityWells, createEchoLaneDefinitions,
-  createMineBelt, createStarfield, findSiteById, HOME_BEACON, distanceBetween,
+  HOME_BEACON,
+  createEchoLaneDefinitions,
+  createGravityWells,
+  createMineBelt,
+  createSiteCatalogue,
+  createStarfield,
+  distanceBetween,
+  findSiteById,
 } from './world-star-map.js';
-import { createSurveyShip, stepShipFlight, resolveSiteCollisions, updateStrandedWatch, shipSpeed } from './ship-flight.js';
-import { plotCourseToSite, distanceToNearestLane, estimateRouteFuel } from './route-planner.js';
-import { createScanState, beginHarmonicScan, updateHarmonicScan, nearestScannableSite, siteInScanRange } from './scan-pulse.js';
-import { recordHarmonic, collectTouchedCaches, createCache, HARMONICS_TO_WIN, selectedSite } from './discoveries.js';
-import { createFrontState, advanceDissonanceFront, swallowPassedSites, applyNoiseBandDamage } from './dissonance-front.js';
-import { createMarket, updateMarket, cacheYield, laneToll, homeFuelDeal } from './market.js';
-import { createContractBoard, updateContracts, contractTargetSite, contractRewardText } from './contracts.js';
-import { createUpgradeState, buyUpgrade, mineDamage, cacheBonus, maxHull } from './upgrades.js';
-import { renderMap } from './render-map.js';
 import {
-  drawSidePanel, drawTitleScreen, drawEndScreen,
-  PANEL_BUTTONS, BUY_FUEL_BUTTON, contractRowRect, upgradeCellRect,
-} from './hud-panels.js';
-import { createInputState, bindKeyboardAndMouse, readThrustVector, pickSiteAtPoint, cycleSelectedSite, consumeOneShotInputs } from './input-controls.js';
+  SHIP,
+  createSurveyShip,
+  resolveSiteCollisions,
+  shipSpeed,
+  stepShipFlight,
+  updateStrandedWatch,
+} from './ship-flight.js';
 import {
-  createSoundBank, unlockAudio, playThrustHum, playScanRise, playScanLost,
-  playHarmonicChord, playHullHit, playCachePickup, playNoiseWarning, playWinChoir, playLoseDrone,
+  beginHarmonicScan,
+  createScanState,
+  nearestScannableSite,
+  updateHarmonicScan,
+} from './scan-pulse.js';
+import { HARMONICS_TO_WIN, collectTouchedCaches, recordHarmonic } from './discoveries.js';
+import { distanceToNearestLane, estimateRouteFuel, plotCourseToSite, pointOnLane } from './route-planner.js';
+import { cacheYield, createMarket, homeFuelDeal, laneToll, marketQuotes, updateMarket } from './market.js';
+import {
+  contractRewardText,
+  contractTargetSite,
+  createContractBoard,
+  updateContracts,
+} from './contracts.js';
+import {
+  buyUpgrade,
+  cacheBonus,
+  createUpgradeState,
+  maxHull,
+  mineDamage,
+  scanRange,
+  upgradeDef,
+} from './upgrades.js';
+import {
+  advanceDissonanceFront,
+  applyNoiseBandDamage,
+  createFrontState,
+  swallowPassedSites,
+} from './dissonance-front.js';
+import {
+  bindKeyboardAndMouse,
+  consumeOneShotInputs,
+  createInputState,
+  cycleSelectedSite,
+  pickSiteAtPoint,
+  readThrustVector,
+} from './input-controls.js';
+import {
+  createSoundBank,
+  playCachePickup,
+  playHarmonicChord,
+  playHullHit,
+  playLoseDrone,
+  playNoiseWarning,
+  playScanLost,
+  playScanRise,
+  playThrustHum,
+  playWinChoir,
+  unlockAudio,
 } from './sound-synth.js';
-import { shotModeFromUrl, stageShotScene } from './shot-staging.js';
-import { UPGRADE_DEFS } from './upgrades.js';
+import { drawEndOverlay, drawStarMap, drawTitleOverlay } from './render-map.js';
+import { drawFullHud } from './hud-panels.js';
+import { drawSlimHud } from './hud-cover.js';
+import { applyShotScene } from './shot-staging.js';
+
+// Where the survey points next after each discovery lands: the find
+// itself suggests the following move, so the course never goes stale.
+const NEXT_AFTER_DISCOVERY = {
+  nacre: 'bellwether',
+  bellwether: 'thorn',
+  quietus: 'lumen',
+  lumen: 'cinderwake',
+  cinderwake: 'morrow',
+  morrow: 'vesper',
+  vesper: 'asterveil',
+  asterviel: 'thorn',
+  thorn: 'kestrel',
+  kestrel: 'home',
+};
+
+// ------------------------------------------------------------------- state
 
 export function createGameState() {
-  return {
-    mode: 'title',
+  const state = {
     time: 0,
-    ship: createSurveyShip(),
-    fuel: 100,
-    hull: 100,
-    salvage: 12,
-    market: createMarket(),
-    contracts: createContractBoard(),
-    upgrades: createUpgradeState(),
-    sites: createSiteCatalogue(),
+    mode: 'title',
+    frozen: false,
+    slimCover: false,
+    shotName: null,
+    sites: createSiteCatalogue().map((site) => ({ ...site, recorded: false, swallowed: false })),
     wells: createGravityWells(),
     lanes: createEchoLaneDefinitions().map((lane) => ({ ...lane, open: false })),
     mines: createMineBelt(),
     minesRevealed: false,
-    // One derelict cache is charted from launch; the rest are discoveries.
-    caches: [createCache(300, 470, 'launch')],
+    caches: [],
+    stars: createStarfield(240),
+    ship: createSurveyShip(),
+    trail: [],
+    fuel: SHIP.fuel,
+    hull: SHIP.hull,
+    salvage: 20,
     harmonics: [],
-    selectedId: null,
-    route: null,
+    upgrades: createUpgradeState(),
     scan: createScanState(),
+    course: null,
+    selectedId: 'nacre',
     front: createFrontState(),
     quietGap: { until: -1, y: 0 },
     frontTimetableKnown: false,
     allTonesNamed: false,
-    laneProximity: Infinity,
-    tollCooldown: 0,
-    trail: [],
-    trailTimer: 0,
-    log: [{ tag: 'SHIP', text: 'MOTH awake. Five tones, then home.', at: 0 }],
-    particles: [],
+    market: createMarket(),
+    contracts: createContractBoard(),
+    log: [],
     banner: null,
-    discoveryPulse: null,
-    endReason: '',
-    noiseWarnAt: 0,
-    dockHintShown: false,
-    stars: createStarfield(230),
+    chips: [],
+    burst: null,
+    laneProximity: Infinity,
+    laneCharge: { laneId: null, inside: false },
+    derelict: { x: 258, y: 348 },
+    comet: { x: 830, y: 470, vx: -17, vy: 10 },
+    hudHits: [],
+    loseReason: '',
+    refuelTimer: 0,
+    dockLogDone: false,
+    noiseWarnTimer: 0,
+    swallowBannerAt: -10,
+  };
+  replotCourse(state);
+  return state;
+}
+
+function addLog(state, tag, text) {
+  state.log.unshift({ tag, text, time: state.time });
+  if (state.log.length > 14) state.log.length = 14;
+}
+
+function showBanner(state, title, sub, tone, seconds) {
+  state.banner = { title, sub, tone, until: state.time + (seconds || 4) };
+}
+
+// ------------------------------------------------------------------ course
+
+function priceWas(state, points, nowEstimate) {
+  if (!state.upgrades['cantus-drive']) return nowEstimate;
+  state.upgrades['cantus-drive'] = false;
+  const was = estimateRouteFuel(state, points);
+  state.upgrades['cantus-drive'] = true;
+  return was;
+}
+
+function plotHomeCourse(state) {
+  const points = [
+    { x: state.ship.x, y: state.ship.y },
+    { x: HOME_BEACON.x, y: HOME_BEACON.y },
+  ];
+  const estimate = estimateRouteFuel(state, points);
+  const toll = state.salvage >= laneToll(state) && distanceToNearestLane(state, (points[0].x + points[1].x) / 2, (points[0].y + points[1].y) / 2) < 30
+    ? laneToll(state)
+    : 0;
+  state.course = {
+    targetId: 'home',
+    points,
+    fuelEstimate: estimate,
+    toll,
+    wasFuel: priceWas(state, points, estimate),
   };
 }
 
-export function pushLog(state, tag, text) {
-  state.log.push({ tag, text, at: state.time });
-  if (state.log.length > 40) state.log.splice(0, state.log.length - 40);
-}
-
-export function burstParticles(state, x, y, color, count) {
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + state.time;
-    const speed = 26 + (i % 5) * 11;
-    state.particles.push({
-      x, y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      life: 0.9,
-      maxLife: 0.9,
-      size: 2.6,
-      color,
-    });
+function replotCourse(state) {
+  if (state.course && state.course.targetId === 'home' && state.harmonics.length >= HARMONICS_TO_WIN) {
+    plotHomeCourse(state);
+    return;
   }
+  const site = state.selectedId ? findSiteById(state.sites, state.selectedId) : null;
+  if (!site) {
+    if (state.harmonics.length >= HARMONICS_TO_WIN) plotHomeCourse(state);
+    return;
+  }
+  const course = plotCourseToSite(state, site);
+  course.wasFuel = priceWas(state, course.points, course.fuelEstimate);
+  state.course = course;
 }
 
-// Major events — a harmonic recorded, a contract paid — earn the giant
-// banner; routine answers keep the standard one.
-function showBanner(state, title, subtitle, color, major) {
-  state.banner = { title, subtitle, color, major: major === true, until: state.time + 3.4 };
-}
-
-export function selectSiteAndPlot(state, site) {
+function selectSite(state, site) {
   if (!site) return;
   state.selectedId = site.id;
-  state.route = plotCourseToSite(state, site);
+  replotCourse(state);
 }
+
+function nearestUnrecordedSite(state) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const site of state.sites) {
+    if (site.recorded || site.swallowed) continue;
+    const dist = distanceBetween(state.ship.x, state.ship.y, site.x, site.y);
+    if (dist < bestDist) {
+      best = site;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+function chooseNextTarget(state, fromSite) {
+  if (state.harmonics.length >= HARMONICS_TO_WIN) {
+    plotHomeCourse(state);
+    return;
+  }
+  const suggestedId = NEXT_AFTER_DISCOVERY[fromSite.id];
+  const suggested = suggestedId && suggestedId !== 'home' ? findSiteById(state.sites, suggestedId) : null;
+  if (suggested && !suggested.recorded && !suggested.swallowed) {
+    selectSite(state, suggested);
+    return;
+  }
+  const nearest = nearestUnrecordedSite(state);
+  if (nearest) selectSite(state, nearest);
+}
+
+// -------------------------------------------------------------------- scan
 
 function tryStartScan(state, sound) {
-  const target = selectedSite(state) && !selectedSite(state).recorded
-    ? selectedSite(state)
-    : nearestScannableSite(state);
-  if (target && beginHarmonicScan(state, target)) {
-    state.selectedId = target.id;
-    pushLog(state, 'SHIP', 'Scan started: ' + target.name + ' (-6 fuel).');
-    playScanRise(sound);
-    return true;
+  const selected = state.selectedId ? findSiteById(state.sites, state.selectedId) : null;
+  let site = selected && !selected.recorded && !selected.swallowed ? selected : null;
+  if (!site || distanceBetween(state.ship.x, state.ship.y, site.x, site.y) > scanRange(state)) {
+    site = nearestScannableSite(state) || site;
   }
-  if (target && state.fuel < 6) {
-    pushLog(state, 'WARN', 'Not enough fuel to scan. Find a cache.');
+  if (!site) {
+    addLog(state, 'WARN', 'No world in scan range. Fly closer.');
+    return false;
   }
-  return false;
+  if (state.fuel < 6) {
+    addLog(state, 'WARN', 'Scan needs 6 fuel; tanks hold ' + Math.floor(state.fuel) + '.');
+    return false;
+  }
+  selectSite(state, site);
+  if (!beginHarmonicScan(state, site)) {
+    addLog(state, 'WARN', site.name + ' is out of scan range (' + scanRange(state) + 'px).');
+    return false;
+  }
+  addLog(state, 'SHIP', 'Scan started: ' + site.name + ' (-6 fuel).');
+  playScanRise(sound);
+  return true;
 }
 
-function finishScan(state, sound) {
-  const site = findSiteById(state.sites, state.scan.siteId) || selectedSite(state);
-  if (!site) return;
+function completeScan(state, site, sound) {
   const lines = recordHarmonic(state, site);
-  for (const line of lines) pushLog(state, line.tag, line.text);
-  burstParticles(state, site.x, site.y, site.toneColor, 22);
-  state.discoveryPulse = { x: site.x, y: site.y, radius: site.radius, color: site.toneColor, until: state.time + 1.8 };
+  for (const line of lines) addLog(state, line.tag, line.text);
+  state.burst = { x: site.x, y: site.y, startedAt: state.time, seed: site.id + '-' + Math.round(state.time), color: site.toneColor };
   playHarmonicChord(sound);
   if (state.harmonics.length >= HARMONICS_TO_WIN) {
-    showBanner(state, site.tone + ' RECORDED', 'Five harmonics aboard — dock at the Home Beacon.', site.toneColor, true);
+    showBanner(state, 'FIVE HARMONICS ABOARD', 'DOCK AT THE HOME BEACON — BEFORE THE NOISE', 'gold', 5);
+    addLog(state, 'SHIP', 'Five harmonics aboard. Dock now.');
   } else {
-    showBanner(state, site.tone + ' RECORDED', site.discovery, site.toneColor, true);
+    showBanner(state, site.tone + ' RECORDED', site.discovery.toUpperCase(), 'gold', 4);
   }
-  state.route = plotCourseToSite(state, site);
+  chooseNextTarget(state, site);
 }
+
+// ------------------------------------------------------------------- lanes
+
+function nearestOpenLane(state) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const lane of state.lanes) {
+    if (!lane.open) continue;
+    for (let i = 0; i <= 24; i++) {
+      const point = pointOnLane(state, lane, i / 24);
+      const dist = distanceBetween(state.ship.x, state.ship.y, point.x, point.y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = lane;
+      }
+    }
+  }
+  return { lane: best, dist: bestDist };
+}
+
+// The toll is charged once per lane entry, when the purse can cover it.
+// Broke pilots ride free and burn full — the planner prices both ways.
+function chargeLaneToll(state, sound) {
+  const { lane, dist } = nearestOpenLane(state);
+  state.laneProximity = dist;
+  if (lane && dist < 22) {
+    if (!state.laneCharge.inside || state.laneCharge.laneId !== lane.id) {
+      state.laneCharge = { laneId: lane.id, inside: true };
+      const toll = laneToll(state);
+      if (state.salvage >= toll) {
+        state.salvage -= toll;
+        addLog(state, 'LANE', 'Echo lane toll ◆' + toll + ' paid. Half burn.');
+        playCachePickup(sound);
+        replotCourse(state);
+      } else {
+        addLog(state, 'WARN', 'Toll ◆' + toll + ' unpaid: full burn in the lane.');
+      }
+    }
+  } else if (dist > 34) {
+    state.laneCharge.inside = false;
+    state.laneCharge.laneId = null;
+  }
+}
+
+// ------------------------------------------------------------------- mines
 
 function checkMineStrikes(state, sound) {
   if (!state.minesRevealed) return;
   const ship = state.ship;
   for (const mine of state.mines) {
     if (!mine.alive) continue;
-    if (distanceBetween(ship.x, ship.y, mine.x, mine.y) < mine.radius + 12) {
+    const dist = distanceBetween(ship.x, ship.y, mine.x, mine.y);
+    if (dist < mine.radius + SHIP.radius + 2) {
       mine.alive = false;
       const damage = mineDamage(state);
       state.hull = Math.max(0, state.hull - damage);
-      ship.vx *= -0.35;
-      ship.vy *= -0.35;
-      burstParticles(state, mine.x, mine.y, '#ff6b72', 16);
-      pushLog(state, 'WARN', 'Mine strike! Hull -' + damage + '.');
+      const nx = dist > 0.01 ? (ship.x - mine.x) / dist : 1;
+      const ny = dist > 0.01 ? (ship.y - mine.y) / dist : 0;
+      ship.vx = nx * 60;
+      ship.vy = ny * 60;
+      state.burst = { x: mine.x, y: mine.y, startedAt: state.time, seed: mine.id, color: '#ff6b6b' };
+      addLog(state, 'WARN', 'Mine strike! Hull -' + damage + '.');
       playHullHit(sound);
     }
   }
 }
 
-// Riding an echo lane is fast and cheap, but the Choir charges a toll in
-// salvage per crossing. Broke pilots fly the long way at full burn.
-function chargeLaneToll(state) {
-  if (state.tollCooldown > 0) return;
-  if (state.laneProximity >= 22) return;
-  const toll = laneToll(state);
-  if (state.salvage >= toll) {
-    state.salvage -= toll;
-    state.tollCooldown = 20;
-    pushLog(state, 'LANE', 'Echo toll paid ◆' + toll + '. The lane sings.');
-  } else {
-    state.tollCooldown = 20;
-    pushLog(state, 'WARN', 'Echo toll ◆' + toll + ' unpaid — full burn here.');
+// ----------------------------------------------------------------- docking
+
+export function updateDocking(state) {
+  const dist = distanceBetween(state.ship.x, state.ship.y, HOME_BEACON.x, HOME_BEACON.y);
+  if (dist <= HOME_BEACON.dockRadius && state.harmonics.length >= HARMONICS_TO_WIN) {
+    state.mode = 'won';
+    return 'won';
   }
+  return null;
 }
 
-function handleContractEvents(state, sound) {
-  for (const event of updateContracts(state)) {
-    if (event.type === 'complete') {
-      pushLog(state, 'CONTRACT', 'Done: ' + event.title + ' (' + contractRewardText(event.contract) + ').');
-      showBanner(state, 'CONTRACT COMPLETE', event.title + ' — ' + contractRewardText(event.contract) + ' paid.', '#f4c56a', true);
-      playCachePickup(sound);
-    } else {
-      pushLog(state, 'WARN', 'Contract expired: ' + event.title + '.');
+function updateHomeRefuel(state, dt, sound) {
+  const dist = distanceBetween(state.ship.x, state.ship.y, HOME_BEACON.x, HOME_BEACON.y);
+  if (dist > HOME_BEACON.dockRadius + 16) {
+    state.dockLogDone = false;
+    state.refuelTimer = 0;
+    return;
+  }
+  if (state.harmonics.length >= HARMONICS_TO_WIN) return;
+  state.refuelTimer += dt;
+  if (state.refuelTimer < 0.4) return;
+  state.refuelTimer = 0;
+  if (state.fuel >= 100) return;
+  const deal = homeFuelDeal(state);
+  if (state.salvage < deal.cost) {
+    if (!state.dockLogDone) {
+      addLog(state, 'WARN', 'Home fuel needs ◆' + deal.cost + ' per ' + deal.fuel + 'F; salvage ◆' + state.salvage + '.');
+      state.dockLogDone = true;
     }
+    return;
+  }
+  state.salvage -= deal.cost;
+  state.fuel = Math.min(100, state.fuel + deal.fuel);
+  playCachePickup(sound);
+  if (!state.dockLogDone) {
+    addLog(state, 'MARKET', 'Home fuel: +' + deal.fuel + 'F for ◆' + deal.cost + ' (' + deal.rate + 'F/◆).');
+    state.dockLogDone = true;
   }
 }
 
-function updateTrail(state, dt) {
-  state.trailTimer += dt;
-  if (state.trailTimer < 0.07) return;
-  state.trailTimer = 0;
+function buyFuelAtHome(state, sound) {
+  const dist = distanceBetween(state.ship.x, state.ship.y, HOME_BEACON.x, HOME_BEACON.y);
+  if (dist > 60) {
+    addLog(state, 'WARN', 'Fuel is sold at the Home Beacon. Fly home first.');
+    return;
+  }
+  const deal = homeFuelDeal(state);
+  if (state.salvage < deal.cost) {
+    addLog(state, 'WARN', 'Home fuel needs ◆' + deal.cost + '; salvage ◆' + state.salvage + '.');
+    return;
+  }
+  if (state.fuel >= 100) {
+    addLog(state, 'SHIP', 'Tanks already full.');
+    return;
+  }
+  state.salvage -= deal.cost;
+  state.fuel = Math.min(100, state.fuel + deal.fuel);
+  addLog(state, 'MARKET', 'Home fuel: +' + deal.fuel + 'F for ◆' + deal.cost + '.');
+  playCachePickup(sound);
+}
+
+// ------------------------------------------------------------------ update
+
+function recordTrail(state) {
   const ship = state.ship;
   const last = state.trail[state.trail.length - 1];
-  if (!last || distanceBetween(ship.x, ship.y, last.x, last.y) > 5) {
-    state.trail.push({ x: ship.x, y: ship.y });
-    if (state.trail.length > 42) state.trail.splice(0, state.trail.length - 42);
+  if (!last || distanceBetween(ship.x, ship.y, last.x, last.y) > 3) {
+    state.trail.push({ x: ship.x, y: ship.y, t: state.time });
   }
+  state.trail = state.trail.filter((point) => state.time - point.t <= 2.9);
+  if (state.trail.length > 140) state.trail.splice(0, state.trail.length - 140);
 }
 
-function endRun(state, mode, reason, sound) {
-  state.mode = mode;
-  state.endReason = reason;
-  playThrustHum(sound, false);
-  if (mode === 'win') playWinChoir(sound); else playLoseDrone(sound);
+function loseRun(state, reason, sound) {
+  state.mode = 'lost';
+  state.loseReason = reason;
+  addLog(state, 'WARN', reason);
+  playLoseDrone(sound);
 }
 
-export function stepSimulation(state, input, sound, dt) {
+function updateSimulation(state, thrust, dt, sound) {
   state.time += dt;
-  state.laneProximity = distanceToNearestLane(state, state.ship.x, state.ship.y);
-  if (state.tollCooldown > 0) state.tollCooldown -= dt;
-
-  const marketLine = updateMarket(state);
-  if (marketLine) pushLog(state, marketLine.tag, marketLine.text);
-
-  const thrust = readThrustVector(input);
   stepShipFlight(state, thrust, dt);
   playThrustHum(sound, state.ship.thrusting);
-  updateTrail(state, dt);
-  chargeLaneToll(state);
+  recordTrail(state);
 
   const bumped = resolveSiteCollisions(state);
   if (bumped) {
-    state.hull = Math.max(0, state.hull - 8);
-    pushLog(state, 'WARN', 'Scraped ' + bumped.name + '. Hull -8.');
-    burstParticles(state, state.ship.x, state.ship.y, '#ffb86b', 8);
+    state.hull = Math.max(0, state.hull - 5);
+    addLog(state, 'WARN', 'Hull scrape at ' + bumped.name + '. -5H');
     playHullHit(sound);
   }
-  checkMineStrikes(state, sound);
 
+  chargeLaneToll(state, sound);
+
+  const scanningId = state.scan.active ? state.scan.siteId : null;
   const scanResult = updateHarmonicScan(state, dt);
-  if (scanResult === 'complete') finishScan(state, sound);
-  if (scanResult === 'lost') {
-    pushLog(state, 'WARN', 'Scan contact lost. The tone slips away.');
+  if (scanResult === 'complete' && scanningId) {
+    const site = findSiteById(state.sites, scanningId);
+    if (site) completeScan(state, site, sound);
+  } else if (scanResult === 'lost') {
+    addLog(state, 'WARN', 'Scan lost: drifted out of range.');
     playScanLost(sound);
   }
 
-  const cacheValue = cacheYield(state) + cacheBonus(state);
-  for (const cache of collectTouchedCaches(state, cacheValue)) {
-    pushLog(state, 'CACHE', 'Cache recovered: fuel +' + cacheValue + '.');
-    burstParticles(state, cache.x, cache.y, '#75e0bb', 14);
+  const collected = collectTouchedCaches(state, cacheYield(state) + cacheBonus(state));
+  for (const cache of collected) {
+    addLog(state, 'CACHE', 'Cache collected: +' + (cacheYield(state) + cacheBonus(state)) + ' fuel.');
     playCachePickup(sound);
   }
 
-  const frontTookHome = advanceDissonanceFront(state, dt);
-  for (const site of swallowPassedSites(state)) {
-    pushLog(state, 'WARN', site.name + ' swallowed by the noise.');
-  }
-  const bandDamage = applyNoiseBandDamage(state, dt);
-  if (bandDamage > 0 && state.time - state.noiseWarnAt > 1.6) {
-    state.noiseWarnAt = state.time;
-    pushLog(state, 'WARN', 'Noise band chewing the hull. Get west.');
-    playNoiseWarning(sound);
-  }
+  checkMineStrikes(state, sound);
 
-  handleContractEvents(state, sound);
-
-  // Keep the plotted course live as the ship moves.
-  const target = selectedSite(state);
-  if (target) state.route = plotCourseToSite(state, target);
-
-  for (const p of state.particles) {
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.life -= dt;
-  }
-  state.particles = state.particles.filter((p) => p.life > 0);
-
-  // Win and lose, checked last so the frame that ends the run is honest.
-  const dockDist = distanceBetween(state.ship.x, state.ship.y, HOME_BEACON.x, HOME_BEACON.y);
-  if (state.harmonics.length >= HARMONICS_TO_WIN && dockDist <= HOME_BEACON.dockRadius) {
-    endRun(state, 'win', 'Five tones carried home with ' + Math.round(state.fuel) + ' fuel to spare.', sound);
-    return;
-  }
-  if (dockDist <= HOME_BEACON.dockRadius && !state.dockHintShown) {
-    state.dockHintShown = true;
-    pushLog(state, 'SHIP', 'Home Beacon: bring 5 harmonics to dock.');
-  }
-  if (state.hull <= 0) {
-    endRun(state, 'lose', 'The hull gave out among the silent worlds.', sound);
-    return;
-  }
-  if (frontTookHome) {
-    endRun(state, 'lose', 'The Dissonance reached the Home Beacon first.', sound);
-    return;
-  }
-  if (updateStrandedWatch(state, dt)) {
-    endRun(state, 'lose', 'Stranded: tanks dry, no cache in reach, the noise coming.', sound);
-  }
-}
-
-export function renderFrame(ctx, state) {
-  renderMap(ctx, state);
-  drawSidePanel(ctx, state);
-  if (state.mode === 'title') drawTitleScreen(ctx, state);
-  if (state.mode === 'win' || state.mode === 'lose') drawEndScreen(ctx, state);
-}
-
-// Scripted self-test (?test=1): drives the real simulation through thrust,
-// scan, discovery, route-bending, contracts, the market, upgrades and
-// docking, then writes the verdict into the page so a headless browser
-// can read it back.
-export function runScriptedSelfTest() {
-  const results = [];
-  const check = (name, ok) => results.push((ok ? 'PASS ' : 'FAIL ') + name);
-  const sound = createSoundBank();
-  const input = createInputState();
-  const state = createGameState();
-  state.mode = 'play';
-
-  input.keys.add('KeyD');
-  for (let i = 0; i < 120; i++) stepSimulation(state, input, sound, 1 / 60);
-  input.keys.clear();
-  check('thrust builds speed', shipSpeed(state.ship) > 40);
-  check('thrust burns fuel', state.fuel < 100);
-  check('drift trail recorded', state.trail.length > 5);
-
-  const nacre = findSiteById(state.sites, 'nacre');
-  state.ship.x = nacre.x + 90;
-  state.ship.y = nacre.y;
-  state.ship.vx = 0; state.ship.vy = 0;
-  selectSiteAndPlot(state, nacre);
-  check('course plotted with fuel estimate', state.route && state.route.fuelEstimate > 0);
-  check('scan starts in range', tryStartScan(state, sound));
-  for (let i = 0; i < 200 && !nacre.recorded; i++) stepSimulation(state, input, sound, 1 / 60);
-  check('scan records harmonic', nacre.recorded && state.harmonics.length === 1);
-  check('discovery opens echo lane', state.lanes.find((l) => l.id === 'lane-nacre-bellwether').open);
-  check('harmonic pays salvage', state.salvage >= 20);
-
-  state.minesRevealed = true;
-  state.ship.x = 520; state.ship.y = 215; state.ship.vx = 0; state.ship.vy = 0;
-  const thorn = findSiteById(state.sites, 'thorn');
-  const route = plotCourseToSite(state, thorn);
-  check('course bends around mine belt', route.points.some((p) => p.waypoint));
-
-  // Market: the quotes turn on the half-minute cycle.
-  const yieldEarly = cacheYield(state);
-  state.time = 31;
-  const yieldLater = cacheYield(state);
-  check('market cache yield drifts', yieldEarly !== yieldLater);
-  state.time = 4;
-
-  // Contracts: carry THE HELD NOTE to KESTREL.
-  const quietus = findSiteById(state.sites, 'quietus');
-  quietus.recorded = true;
-  state.harmonics.push(quietus.tone);
-  const kestrel = findSiteById(state.sites, 'kestrel');
-  state.ship.x = kestrel.x + 50;
-  state.ship.y = kestrel.y;
-  state.ship.vx = 0; state.ship.vy = 0;
-  const salvageBefore = state.salvage;
-  stepSimulation(state, input, sound, 1 / 60);
-  check('deliver contract completes', state.contracts.done >= 1 && state.salvage > salvageBefore);
-
-  // Upgrades: the Cantus Drive makes the same course cheaper.
-  const bellwether = findSiteById(state.sites, 'bellwether');
-  state.ship.x = 312; state.ship.y = 246; state.ship.vx = 0; state.ship.vy = 0;
-  const dearRoute = plotCourseToSite(state, bellwether);
-  state.salvage = 40;
-  const bought = buyUpgrade(state, 'cantus-drive');
-  const cheapRoute = plotCourseToSite(state, bellwether);
-  check('upgrade purchase spends salvage', bought.ok && state.salvage === 8);
-  check('engine discount lowers course estimate', cheapRoute.fuelEstimate < dearRoute.fuelEstimate);
-
-  // Long-Ear Array stretches scan range.
-  state.ship.x = bellwether.x + 200;
-  state.ship.y = bellwether.y;
-  const outOfReach = !siteInScanRange(state, bellwether);
-  state.salvage = 30;
-  buyUpgrade(state, 'long-ear');
-  check('scanner upgrade extends range', outOfReach && siteInScanRange(state, bellwether));
-
-  // Lane toll gates the discount: broke pilots pay full burn.
-  state.salvage = 20;
-  const laneRouteRich = estimateRouteFuel(state, [{ x: 220, y: 160 }, { x: 465, y: 180 }]);
-  state.salvage = 0;
-  const laneRouteBroke = estimateRouteFuel(state, [{ x: 220, y: 160 }, { x: 465, y: 180 }]);
-  check('unpaid toll removes lane discount', laneRouteBroke > laneRouteRich);
-
-  const frontBefore = state.front.x;
-  for (let i = 0; i < 120; i++) stepSimulation(state, input, sound, 1 / 60);
-  check('dissonance front advances', state.front.x < frontBefore);
-
-  for (const id of ['bellwether', 'lumen', 'thorn', 'kestrel']) {
-    const s = findSiteById(state.sites, id);
-    if (!s.recorded) {
-      s.recorded = true;
-      state.harmonics.push(s.tone);
+  const frontReachedHome = advanceDissonanceFront(state, dt);
+  const swallowed = swallowPassedSites(state);
+  for (const site of swallowed) {
+    addLog(state, 'WARN', site.name + ' swallowed by the noise.');
+    if (state.time - state.swallowBannerAt > 3) {
+      showBanner(state, 'WORLD SWALLOWED', site.name + ' IS GONE — THE FRONT DOES NOT WAIT', 'bad', 2.6);
+      state.swallowBannerAt = state.time;
+    }
+    if (state.selectedId === site.id) {
+      const next = nearestUnrecordedSite(state);
+      if (next) selectSite(state, next);
     }
   }
-  state.ship.x = HOME_BEACON.x + 10;
-  state.ship.y = HOME_BEACON.y;
-  stepSimulation(state, input, sound, 1 / 60);
-  check('docking with 5 harmonics wins', state.mode === 'win');
 
-  const el = document.createElement('pre');
-  el.id = 'test-results';
-  el.textContent = results.join('\n');
-  document.body.appendChild(el);
-  document.title = results.every((r) => r.startsWith('PASS')) ? 'SELFTEST PASS' : 'SELFTEST FAIL';
-  return results;
-}
-
-export function startQuietChoir() {
-  const canvas = document.getElementById('game-canvas');
-  const ctx = canvas.getContext('2d');
-  const note = document.getElementById('fallback-note');
-  if (note) note.remove();
-
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('test') === '1') {
-    runScriptedSelfTest();
+  const bandDamage = applyNoiseBandDamage(state, dt);
+  if (bandDamage > 0) {
+    state.noiseWarnTimer -= dt;
+    if (state.noiseWarnTimer <= 0) {
+      addLog(state, 'WARN', 'Noise band! Hull burning. Get west.');
+      playNoiseWarning(sound);
+      state.noiseWarnTimer = 2.2;
+    }
   }
 
+  const marketLine = updateMarket(state);
+  if (marketLine) addLog(state, marketLine.tag, marketLine.text);
+
+  const contractEvents = updateContracts(state);
+  for (const event of contractEvents) {
+    if (event.type === 'complete') {
+      const reward = contractRewardText(event.contract);
+      addLog(state, 'CONTRACT', 'Contract complete: ' + event.title + '. ' + reward);
+      showBanner(state, 'CONTRACT COMPLETE', event.title.toUpperCase() + ' · ' + reward, 'gold', 3.2);
+      playHarmonicChord(sound);
+    } else {
+      addLog(state, 'WARN', 'Contract failed: ' + event.title + '.');
+    }
+  }
+
+  updateHomeRefuel(state, dt, sound);
+  replotCourse(state);
+
+  state.comet.x += state.comet.vx * dt;
+  state.comet.y += state.comet.vy * dt;
+  if (state.comet.x < -120 || state.comet.y > 840) {
+    state.comet = { x: 860, y: 430, vx: -17, vy: 10 };
+  }
+
+  if (updateDocking(state) === 'won') {
+    addLog(state, 'SHIP', 'Docked. The choir is whole.');
+    playWinChoir(sound);
+    playThrustHum(sound, false);
+    return;
+  }
+  if (frontReachedHome) {
+    loseRun(state, 'The Dissonance swallowed the Home Beacon.', sound);
+  } else if (state.hull <= 0) {
+    loseRun(state, 'The hull gave out under the noise.', sound);
+  } else if (updateStrandedWatch(state, dt)) {
+    loseRun(state, 'Stranded: tanks dry and nothing left to scan.', sound);
+  }
+}
+
+// ------------------------------------------------------------------- input
+
+function launchRun(state, sound) {
+  state.mode = 'playing';
+  addLog(state, 'SHIP', 'Survey launched. Record 5 harmonics.');
+  showBanner(state, 'THE QUIET CHOIR', 'RECORD 5 HARMONICS — DOCK HOME BEFORE THE NOISE', 'cyan', 3.4);
+  playScanRise(sound);
+}
+
+function handleHudHit(state, hit, sound) {
+  if (hit.kind === 'scan') {
+    tryStartScan(state, sound);
+  } else if (hit.kind === 'next') {
+    const next = cycleSelectedSite(state);
+    if (next) selectSite(state, next);
+  } else if (hit.kind === 'fuel') {
+    buyFuelAtHome(state, sound);
+  } else if (hit.kind === 'contract') {
+    const contract = state.contracts.slots[hit.index];
+    if (contract) {
+      const target = contractTargetSite(state, contract);
+      if (target) {
+        selectSite(state, target);
+        addLog(state, 'CONTRACT', 'Course plotted: ' + target.name + '.');
+      }
+    }
+  } else if (hit.kind === 'upgrade') {
+    const result = buyUpgrade(state, hit.id);
+    const def = upgradeDef(hit.id);
+    if (result.ok) {
+      if (result.line) addLog(state, result.line.tag, result.line.text);
+      state.burst = { x: state.ship.x, y: state.ship.y, startedAt: state.time, seed: hit.id, color: '#8bc7e8' };
+      showBanner(state, 'UPGRADE FITTED', def.name.toUpperCase() + ' · ' + def.benefit.toUpperCase(), 'gold', 3.4);
+      playHarmonicChord(sound);
+      replotCourse(state);
+    } else if (result.line) {
+      addLog(state, result.line.tag, result.line.text);
+    }
+  }
+}
+
+function handleClick(state, point, sound) {
+  if (state.mode === 'title') {
+    launchRun(state, sound);
+    return 'launch';
+  }
+  if (state.mode === 'won' || state.mode === 'lost') {
+    return 'restart';
+  }
+  if (state.mode !== 'playing') return null;
+  if (point.x >= 900) {
+    for (const hit of state.hudHits) {
+      if (point.x >= hit.x && point.x <= hit.x + hit.w && point.y >= hit.y && point.y <= hit.y + hit.h) {
+        handleHudHit(state, hit, sound);
+        return null;
+      }
+    }
+    return null;
+  }
+  if (distanceBetween(point.x, point.y, HOME_BEACON.x, HOME_BEACON.y) < 62) {
+    plotHomeCourse(state);
+    addLog(state, 'SHIP', 'Course plotted: HOME BEACON.');
+    return null;
+  }
+  const site = pickSiteAtPoint(state, point);
+  if (site) selectSite(state, site);
+  return null;
+}
+
+// ------------------------------------------------------------------ render
+
+function renderFrame(ctx, state) {
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  drawStarMap(ctx, state);
+  if (state.slimCover) drawSlimHud(ctx, state);
+  else drawFullHud(ctx, state);
+  if (state.mode === 'title') drawTitleOverlay(ctx, state);
+  if (state.mode === 'won' || state.mode === 'lost') drawEndOverlay(ctx, state);
+}
+
+// ---------------------------------------------------------------- self-test
+//
+// Seventeen checks against the real simulation: flight, pricing, scan,
+// discovery, bending, contracts, market, upgrades, tolls, docking, the
+// front, caches, plating and gravity. Each runs on a fresh state.
+
+function runSelfTest() {
+  const results = [];
+  const check = (name, fn) => {
+    try {
+      results.push({ name, ok: Boolean(fn()) });
+    } catch (error) {
+      results.push({ name, ok: false, error: String(error && error.message ? error.message : error) });
+    }
+  };
+  const fresh = () => {
+    const state = createGameState();
+    state.mode = 'playing';
+    return state;
+  };
+
+  check('thrust burns fuel and accelerates', () => {
+    const s = fresh();
+    s.ship.x = 200; s.ship.y = 200;
+    stepShipFlight(s, { x: 1, y: 0 }, 0.5);
+    return s.ship.vx > 10 && s.fuel < 100;
+  });
+
+  check('drift keeps momentum with slow damping', () => {
+    const s = fresh();
+    s.ship.x = 200; s.ship.y = 200; s.ship.vx = 100; s.ship.vy = 0;
+    stepShipFlight(s, { x: 0, y: 0 }, 1);
+    return s.ship.vx > 80 && s.ship.vx < 100 && s.ship.x > 200;
+  });
+
+  check('course fuel estimate is priced', () => {
+    const s = fresh();
+    const course = plotCourseToSite(s, findSiteById(s.sites, 'bellwether'));
+    return course.fuelEstimate >= 1 && course.points.length === 2;
+  });
+
+  check('scan records a harmonic', () => {
+    const s = fresh();
+    s.ship.x = 400; s.ship.y = 180;
+    const site = findSiteById(s.sites, 'bellwether');
+    if (!beginHarmonicScan(s, site)) return false;
+    let result = null;
+    for (let i = 0; i < 40 && result !== 'complete'; i++) result = updateHarmonicScan(s, 0.1);
+    if (result !== 'complete') return false;
+    recordHarmonic(s, site);
+    return s.harmonics.includes('COPPER HUM') && site.recorded;
+  });
+
+  check('discovery opens an echo lane', () => {
+    const s = fresh();
+    recordHarmonic(s, findSiteById(s.sites, 'nacre'));
+    const lane = s.lanes.find((candidate) => candidate.id === 'lane-nacre-bellwether');
+    return lane.open === true;
+  });
+
+  check('course bends around charted mines', () => {
+    const s = fresh();
+    recordHarmonic(s, findSiteById(s.sites, 'bellwether'));
+    s.ship.x = 465; s.ship.y = 180;
+    const course = plotCourseToSite(s, findSiteById(s.sites, 'thorn'));
+    return course.points.length === 3 && course.points[1].waypoint === true;
+  });
+
+  check('contract delivery pays salvage and fuel', () => {
+    const s = fresh();
+    recordHarmonic(s, findSiteById(s.sites, 'quietus'));
+    s.ship.x = 790; s.ship.y = 560;
+    s.fuel = 50;
+    const salvageBefore = s.salvage;
+    const events = updateContracts(s);
+    return events.length >= 1 && s.salvage > salvageBefore && s.contracts.done >= 1 && s.fuel > 50;
+  });
+
+  check('market prices drift on the cycle', () => {
+    const s = fresh();
+    const early = marketQuotes(s);
+    s.time = 30;
+    const later = marketQuotes(s);
+    return early.cache.now === 24 && later.cache.now === 30 && later.toll.now === 5;
+  });
+
+  check('upgrade purchase spends salvage', () => {
+    const s = fresh();
+    s.salvage = 50;
+    const result = buyUpgrade(s, 'cantus-drive');
+    return result.ok && s.salvage === 18 && s.upgrades['cantus-drive'] === true;
+  });
+
+  check('engine discount lowers the estimate', () => {
+    const s = fresh();
+    const points = [{ x: 70, y: 360 }, { x: 790, y: 560 }];
+    const stock = estimateRouteFuel(s, points);
+    s.salvage = 100;
+    buyUpgrade(s, 'cantus-drive');
+    const fitted = estimateRouteFuel(s, points);
+    return fitted < stock;
+  });
+
+  check('scanner upgrade extends range', () => {
+    const s = fresh();
+    const before = scanRange(s);
+    s.salvage = 100;
+    buyUpgrade(s, 'long-ear');
+    return before === 170 && scanRange(s) === 220;
+  });
+
+  check('unpaid toll removes the lane discount', () => {
+    const s = fresh();
+    recordHarmonic(s, findSiteById(s.sites, 'nacre'));
+    const points = [{ x: 220, y: 160 }, { x: 465, y: 180 }];
+    s.salvage = 0;
+    const broke = estimateRouteFuel(s, points);
+    s.salvage = 50;
+    const paying = estimateRouteFuel(s, points);
+    return broke > paying;
+  });
+
+  check('docking with five harmonics wins', () => {
+    const s = fresh();
+    s.harmonics = ['TIDEGLASS', 'COPPER HUM', 'THE HELD NOTE', 'BLUE LANTERN', 'SHIVER CHIME'];
+    s.ship.x = HOME_BEACON.x; s.ship.y = HOME_BEACON.y;
+    return updateDocking(s) === 'won' && s.mode === 'won';
+  });
+
+  check('front swallows passed worlds', () => {
+    const s = fresh();
+    s.front.x = 780;
+    const swallowed = swallowPassedSites(s);
+    return swallowed.length >= 1 && findSiteById(s.sites, 'asterveil').swallowed === true;
+  });
+
+  check('cache collection adds fuel at market yield', () => {
+    const s = fresh();
+    s.fuel = 50;
+    s.caches.push({ x: s.ship.x, y: s.ship.y, radius: 15, taken: false, revealedBy: 'test', pulse: 0 });
+    const collected = collectTouchedCaches(s, cacheYield(s));
+    return collected.length === 1 && s.fuel === 74;
+  });
+
+  check('plating halves mine damage and raises hull cap', () => {
+    const s = fresh();
+    const before = mineDamage(s);
+    s.salvage = 100;
+    buyUpgrade(s, 'choir-plating');
+    return before === 25 && mineDamage(s) === 12 && maxHull(s) === 125 && s.hull === 125;
+  });
+
+  check('gravity well bends the trajectory', () => {
+    const s = fresh();
+    s.ship.x = 470; s.ship.y = 300; s.ship.vx = 0; s.ship.vy = 0;
+    stepShipFlight(s, { x: 0, y: 0 }, 0.5);
+    return s.ship.vy > 0;
+  });
+
+  const passed = results.filter((result) => result.ok).length;
+  return { results, passed, failed: results.length - passed, total: results.length };
+}
+
+function presentSelfTest(ctx, report) {
+  const lines = report.results.map((result) => (result.ok ? 'PASS ' : 'FAIL ') + result.name + (result.error ? ' — ' + result.error : ''));
+  const summary = report.failed === 0
+    ? 'SELFTEST PASS ' + report.passed + '/' + report.total
+    : 'SELFTEST FAIL ' + report.passed + '/' + report.total;
+  const element = document.createElement('pre');
+  element.id = 'test-results';
+  element.textContent = lines.concat([summary]).join('\n');
+  element.style.display = 'none';
+  document.body.appendChild(element);
+  document.title = summary;
+  window.__SELFTEST__ = report;
+  ctx.fillStyle = '#050d18';
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillStyle = report.failed === 0 ? '#7fe8b0' : '#ff6b6b';
+  ctx.font = '800 34px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(summary, 60, 70);
+  ctx.font = '600 16px "Segoe UI", Arial, sans-serif';
+  lines.forEach((line, index) => {
+    ctx.fillStyle = line.startsWith('PASS') ? '#e9f2f3' : '#ff6b6b';
+    ctx.fillText(line, 60, 116 + index * 26);
+  });
+  console.log(summary);
+}
+
+// --------------------------------------------------------------------- boot
+
+function boot() {
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  const params = new URLSearchParams(window.location.search);
   let state = createGameState();
+
+  if (params.has('test')) {
+    const report = runSelfTest();
+    presentSelfTest(ctx, report);
+    return;
+  }
+
+  const shot = params.get('shot');
+  if (shot) {
+    applyShotScene(state, shot);
+    renderFrame(ctx, state);
+    const renderLoop = () => {
+      renderFrame(ctx, state);
+      window.requestAnimationFrame(renderLoop);
+    };
+    window.requestAnimationFrame(renderLoop);
+    return;
+  }
+
   const input = createInputState();
   const sound = createSoundBank();
   bindKeyboardAndMouse(canvas, input);
+  let lastTimestamp = performance.now();
 
-  const shot = shotModeFromUrl();
-  const frozen = shot ? stageShotScene(state, shot) : false;
-  if (frozen) {
-    // Screenshot staging: the canvas fills the frame exactly, no page trim.
-    const stage = document.getElementById('stage');
-    stage.style.padding = '0';
-    stage.style.minHeight = '720px';
-    canvas.style.border = 'none';
-    canvas.style.borderRadius = '0';
-    canvas.style.width = '1280px';
-    document.body.style.margin = '0';
-  }
-
-  let last = performance.now();
-  function frame(now) {
-    const dt = Math.min(0.033, (now - last) / 1000);
-    last = now;
-    if (!frozen) {
-      const shots = consumeOneShotInputs(input);
-      if (shots.mutePressed) sound.muted = !sound.muted;
-      if (shots.restartPressed || ((state.mode === 'win' || state.mode === 'lose') && shots.launchPressed)) {
+  const frame = (timestamp) => {
+    const dt = Math.min(0.05, Math.max(0, (timestamp - lastTimestamp) / 1000));
+    lastTimestamp = timestamp;
+    const shots = consumeOneShotInputs(input);
+    if (shots.launchPressed || shots.clickedPoint || shots.scanPressed || input.keys.size > 0) {
+      unlockAudio(sound);
+    }
+    if (shots.mutePressed) sound.muted = !sound.muted;
+    if (shots.restartPressed) {
+      state = createGameState();
+      launchRun(state, sound);
+    }
+    if (shots.clickedPoint) {
+      const action = handleClick(state, shots.clickedPoint, sound);
+      if (action === 'restart') {
         state = createGameState();
-        state.mode = 'play';
-      } else if (state.mode === 'title' && shots.launchPressed) {
-        unlockAudio(sound);
-        state.mode = 'play';
-      } else if (state.mode === 'play') {
-        if (input.keys.size > 0) unlockAudio(sound);
-        if (shots.clickedPoint) {
-          unlockAudio(sound);
-          const point = shots.clickedPoint;
-          const inRect = (b) => point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h;
-          if (inRect(PANEL_BUTTONS.scan)) {
-            tryStartScan(state, sound);
-          } else if (inRect(PANEL_BUTTONS.next)) {
-            const next = cycleSelectedSite(state);
-            if (next) selectSiteAndPlot(state, next);
-          } else if (inRect(BUY_FUEL_BUTTON)) {
-            const deal = homeFuelDeal(state);
-            const nearHome = distanceBetween(state.ship.x, state.ship.y, HOME_BEACON.x, HOME_BEACON.y) <= HOME_BEACON.dockRadius;
-            if (nearHome && state.salvage >= deal.cost && state.fuel < 100) {
-              state.salvage -= deal.cost;
-              state.fuel = Math.min(100, state.fuel + deal.fuel);
-              pushLog(state, 'MARKET', 'Bought ' + deal.fuel + ' fuel at home for ◆' + deal.cost + '.');
-              playCachePickup(sound);
-            }
-          } else {
-            const contractIndex = state.contracts.slots.findIndex((c, i) => inRect(contractRowRect(i)));
-            const upgradeIndex = UPGRADE_DEFS.findIndex((u, i) => inRect(upgradeCellRect(i)));
-            if (contractIndex >= 0) {
-              const site = contractTargetSite(state, state.contracts.slots[contractIndex]);
-              if (site) selectSiteAndPlot(state, site);
-            } else if (upgradeIndex >= 0) {
-              const result = buyUpgrade(state, UPGRADE_DEFS[upgradeIndex].id);
-              if (result.line) pushLog(state, result.line.tag, result.line.text);
-              if (result.ok) {
-                playHarmonicChord(sound);
-                const target = selectedSite(state);
-                if (target) state.route = plotCourseToSite(state, target);
-              }
-            } else {
-              const site = pickSiteAtPoint(state, point);
-              if (site) selectSiteAndPlot(state, site);
-            }
-          }
-        }
-        if (shots.cyclePressed) {
-          const next = cycleSelectedSite(state);
-          if (next) selectSiteAndPlot(state, next);
-        }
-        if (shots.scanPressed) {
-          unlockAudio(sound);
-          tryStartScan(state, sound);
-        }
-        stepSimulation(state, input, sound, dt);
+        launchRun(state, sound);
       }
+    } else if (shots.launchPressed && state.mode === 'title') {
+      launchRun(state, sound);
+    }
+    if (state.mode === 'playing') {
+      if (shots.scanPressed) tryStartScan(state, sound);
+      if (shots.cyclePressed) {
+        const next = cycleSelectedSite(state);
+        if (next) selectSite(state, next);
+      }
+      updateSimulation(state, readThrustVector(input), dt, sound);
+    } else {
+      state.time += dt;
+      playThrustHum(sound, false);
     }
     renderFrame(ctx, state);
-    requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
+    window.requestAnimationFrame(frame);
+  };
+  window.requestAnimationFrame(frame);
 }
 
-startQuietChoir();
+boot();
