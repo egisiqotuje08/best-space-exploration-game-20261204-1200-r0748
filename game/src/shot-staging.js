@@ -90,10 +90,11 @@ export function stageCoverScene(state) {
   state.salvage = 35;
   state.fuel = 62;
   state.hull = 92;
-  // On the lane, at lane speed, heading along its tangent into the giant.
+  // On the lane, at lane speed, heading along its tangent into the
+  // giant — nose over the western limb, plume clear of NACRE's disc.
   const lane = state.lanes.find((l) => l.id === 'lane-nacre-bellwether');
-  const shipPoint = pointOnLane(state, lane, 0.74);
-  const aheadPoint = pointOnLane(state, lane, 0.78);
+  const shipPoint = pointOnLane(state, lane, 0.71);
+  const aheadPoint = pointOnLane(state, lane, 0.75);
   const tangentLen = Math.hypot(aheadPoint.x - shipPoint.x, aheadPoint.y - shipPoint.y) || 1;
   const laneSpeed = 178;
   setShip(
@@ -103,11 +104,11 @@ export function stageCoverScene(state) {
     true
   );
   state.laneProximity = 0;
-  // The drift trail lies along the lane curve itself: a comet tail on
-  // the current the ship is riding.
+  // The drift trail lies along the lane curve itself: a long comet
+  // tail on the current the ship is riding, starting clear of NACRE.
   state.trail = [];
-  for (let i = 0; i < 18; i++) {
-    state.trail.push(pointOnLane(state, lane, 0.3 + (0.44 * i) / 17));
+  for (let i = 0; i < 24; i++) {
+    state.trail.push(pointOnLane(state, lane, 0.16 + (0.55 * i) / 23));
   }
   selectAndPlot(state, 'bellwether');
   if (state.route.fuelEstimate > 0) {
@@ -148,8 +149,8 @@ export function stageDiscoveryScene(state) {
   completeSlot(state, 2); // race BELLWETHER -> chart 5 worlds
   state.fuel = 61;
   state.hull = 100;
-  setShip(state, 392, 150, 40, 14, true);
-  seedTrail(state, 305, 108, 350, 132, 12);
+  setShip(state, 352, 172, 40, 14, true);
+  seedTrail(state, 268, 130, 312, 154, 12);
   selectAndPlot(state, 'thorn');
   state.route.wasEstimate = 12;
   state.discoveryPulse = { x: bellwether.x, y: bellwether.y, radius: bellwether.radius, color: bellwether.toneColor, until: state.time + 10 };
@@ -196,15 +197,31 @@ export function stageLaneScene(state) {
   completeSlot(state, 2); // chart 5 -> chart 8 worlds
   state.fuel = 44;
   state.hull = 66;
-  setShip(state, 680, 545, -104, -28, true);
-  seedTrail(state, 790, 585, 740, 568, 22);
-  state.selectedId = null;
+  // Mid-curve on the home lane, nose along the tangent, the drift
+  // trail lying on the current behind the ship — riding, not parked
+  // on KESTREL's disc.
   const lane = state.lanes.find((l) => l.id === 'lane-kestrel-home');
+  const shipPoint = pointOnLane(state, lane, 0.62);
+  const aheadPoint = pointOnLane(state, lane, 0.66);
+  const tangentLen = Math.hypot(aheadPoint.x - shipPoint.x, aheadPoint.y - shipPoint.y) || 1;
+  const laneSpeed = 168;
+  setShip(
+    state, shipPoint.x, shipPoint.y,
+    ((aheadPoint.x - shipPoint.x) / tangentLen) * laneSpeed,
+    ((aheadPoint.y - shipPoint.y) / tangentLen) * laneSpeed,
+    true
+  );
+  state.laneProximity = 0;
+  state.trail = [];
+  for (let i = 0; i < 24; i++) {
+    state.trail.push(pointOnLane(state, lane, 0.06 + (0.56 * i) / 23));
+  }
+  state.selectedId = null;
   const lanePoints = [];
-  for (const t of [0.25, 0.45, 0.65, 0.85]) lanePoints.push(pointOnLane(state, lane, t));
+  for (const t of [0.72, 0.86]) lanePoints.push(pointOnLane(state, lane, t));
   state.route = {
     targetId: 'home',
-    points: [{ x: 680, y: 545 }, ...lanePoints, { x: HOME_BEACON.x, y: HOME_BEACON.y }],
+    points: [{ x: shipPoint.x, y: shipPoint.y }, ...lanePoints, { x: HOME_BEACON.x, y: HOME_BEACON.y }],
     fuelEstimate: 6,
     wasEstimate: 23,
     toll: 5,
@@ -227,13 +244,24 @@ export function stageLaneScene(state) {
 }
 
 function stageBurst(state, x, y, color) {
-  for (let i = 0; i < 18; i++) {
-    const angle = (i / 18) * Math.PI * 2 + 0.4;
-    const dist = 34 + (i % 4) * 13;
+  // A landing you can see: thirty tone sparks in three shells, big
+  // enough to read when the sheet shrinks the frame.
+  for (let i = 0; i < 30; i++) {
+    const angle = (i / 30) * Math.PI * 2 + 0.4;
+    const dist = 36 + (i % 3) * 26 + (i % 5) * 6;
     state.particles.push({
       x: x + Math.cos(angle) * dist,
       y: y + Math.sin(angle) * dist,
-      vx: 0, vy: 0, life: 0.9, maxLife: 0.9, size: 3, color,
+      vx: 0, vy: 0, life: 1.1, maxLife: 1.1, size: 2.8 + (i % 3) * 0.9, color,
+    });
+  }
+  for (let i = 0; i < 10; i++) {
+    const angle = (i / 10) * Math.PI * 2 + 0.9;
+    const dist = 96 + (i % 3) * 18;
+    state.particles.push({
+      x: x + Math.cos(angle) * dist,
+      y: y + Math.sin(angle) * dist,
+      vx: 0, vy: 0, life: 0.8, maxLife: 0.8, size: 2.2, color,
     });
   }
 }
@@ -302,12 +330,14 @@ export function stageReturnScene(state) {
   completeSlot(state, 0); // race KESTREL -> queue empty, stays done
   state.fuel = 9;
   state.hull = 52;
-  setShip(state, 200, 338, -36, 4, true);
-  seedTrail(state, 262, 330, 232, 336, 8);
+  // On final approach: just outside the docking ring, burning for
+  // home with a long drift trail behind and the guide lights lit.
+  setShip(state, 172, 346, -58, 6, true);
+  seedTrail(state, 318, 318, 244, 332, 18);
   state.selectedId = null;
   state.route = {
     targetId: 'home',
-    points: [{ x: 200, y: 338 }, { x: 70, y: 360 }],
+    points: [{ x: 172, y: 346 }, { x: 70, y: 360 }],
     fuelEstimate: 3,
   };
   state.banner = {
