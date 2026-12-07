@@ -45,6 +45,40 @@ export function drawMapBackdrop(ctx, state) {
   ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
   drawNebulaWashes(ctx);
   drawStarfield(ctx, state);
+  drawComet(ctx, state);
+}
+
+// A slow comet crossing the south-east dark: head, coma and a fading
+// tail, drawn with the backdrop so the noise front can swallow it like
+// everything else east. The system has weather, not just stations.
+function drawComet(ctx, state) {
+  const drift = (state.time * 1.6) % 46;
+  const hx = 812 - drift;
+  const hy = 452 + drift * 0.42;
+  const tailX = hx + 74;
+  const tailY = hy - 52;
+  for (let s = 0; s < 3; s++) {
+    const spread = (s - 1) * 7;
+    const grad = ctx.createLinearGradient(hx, hy, tailX, tailY + spread);
+    grad.addColorStop(0, 'rgba(190, 240, 255, 0.5)');
+    grad.addColorStop(1, 'rgba(190, 240, 255, 0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 2.6 - s * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.quadraticCurveTo(hx + 38, hy - 20 + spread * 0.4, tailX, tailY + spread);
+    ctx.stroke();
+  }
+  const coma = ctx.createRadialGradient(hx, hy, 0.5, hx, hy, 13);
+  coma.addColorStop(0, 'rgba(230, 250, 255, 0.95)');
+  coma.addColorStop(0.4, 'rgba(160, 220, 245, 0.45)');
+  coma.addColorStop(1, 'rgba(160, 220, 245, 0)');
+  ctx.fillStyle = coma;
+  ctx.fillRect(hx - 13, hy - 13, 26, 26);
+  ctx.fillStyle = '#f4fcff';
+  ctx.beginPath();
+  ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawNebulaWashes(ctx) {
@@ -170,7 +204,7 @@ export function drawLaneLabels(ctx, state) {
     // offsets sit south of the curve, negative ones north.
     const candidates = riding
       ? [[shipT + 0.02, 48], [shipT + 0.08, 48], [shipT - 0.04, 48], [shipT + 0.3, -44], [shipT + 0.22, -48], [shipT + 0.02, 60], [shipT + 0.12, 56], [shipT - 0.12, -50], [shipT - 0.24, 48], [shipT - 0.18, 56]]
-      : [[0.42, 52], [0.55, 52], [0.64, 52], [0.72, 52], [0.78, 52], [0.42, 64], [0.55, 64], [0.34, 52], [0.5, -48], [0.38, -52], [0.62, -44], [0.68, -70], [0.64, -66], [0.7, -40], [0.66, -42], [0.42, 72], [0.55, 72], [0.64, 72], [0.3, 64]];
+      : [[0.42, 52], [0.55, 52], [0.64, 52], [0.72, 52], [0.78, 52], [0.42, 64], [0.55, 64], [0.34, 52], [0.84, 52], [0.88, 48], [0.5, -48], [0.38, -52], [0.62, -44], [0.68, -70], [0.64, -66], [0.7, -40], [0.66, -42], [0.42, 72], [0.55, 72], [0.64, 72], [0.3, 64]];
     let placed = null;
     for (const [t, offset] of candidates) {
       const anchor = pointOnLane(state, lane, Math.max(0.05, Math.min(0.95, t)));
@@ -209,6 +243,8 @@ function lanePillClear(state, cx, cy, w, h) {
   }
   if (hits(0, 292, 145, 312)) return false;
   if (hits(10, 416, 130, 436)) return false;
+  // A live banner owns the top strip; no pill slides under it.
+  if (state.banner && state.time <= state.banner.until && hits(84, 10, 556, 86)) return false;
   const price = courseLabelPosition(state);
   if (price && hits(price.x - 118, price.y - 17, price.x + 118, price.y + 17)) return false;
   // Never park a lane pill over the ship's hull.
@@ -273,23 +309,54 @@ export function drawPlottedCourse(ctx, state) {
   drawPillLabel(ctx, priceText, label.x, label.y, 15.5, PALETTE.route, 0.96);
 }
 
+// The mine belt as matter, not icons: each mine is a jagged rock
+// chunk with a lit north-west rim, iron spikes, and one blinking red
+// eye — a belt you believe would tear a hull.
 export function drawMineBelt(ctx, state) {
   if (!state.minesRevealed) return;
   for (const mine of state.mines) {
     if (!mine.alive) continue;
-    const blink = Math.sin(state.time * 4 + mine.x) > 0;
-    ctx.strokeStyle = PALETTE.danger;
-    ctx.lineWidth = 2;
-    for (let s = 0; s < 6; s++) {
-      const a = (s / 6) * Math.PI * 2 + 0.4;
+    const seed = Math.round(mine.x * 7 + mine.y * 13);
+    const rockR = 9.5;
+    ctx.fillStyle = '#4d4238';
+    ctx.beginPath();
+    for (let s = 0; s < 7; s++) {
+      const a = (s / 7) * Math.PI * 2 + (seed % 5) * 0.22;
+      const rr = rockR * (0.78 + ((seed >> (s % 4)) % 3) * 0.14);
+      const px = mine.x + Math.cos(a) * rr;
+      const py = mine.y + Math.sin(a) * rr;
+      if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    // Lit rim where the system light catches the rock.
+    ctx.strokeStyle = 'rgba(255, 222, 180, 0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(mine.x, mine.y, rockR * 0.92, Math.PI * 1.02, Math.PI * 1.58);
+    ctx.stroke();
+    // Iron spikes, short and uneven.
+    ctx.strokeStyle = '#9a8d7a';
+    ctx.lineWidth = 1.7;
+    for (let s = 0; s < 5; s++) {
+      const a = (s / 5) * Math.PI * 2 + 0.5 + (seed % 3) * 0.18;
       ctx.beginPath();
-      ctx.moveTo(mine.x + Math.cos(a) * 4, mine.y + Math.sin(a) * 4);
-      ctx.lineTo(mine.x + Math.cos(a) * 11, mine.y + Math.sin(a) * 11);
+      ctx.moveTo(mine.x + Math.cos(a) * rockR * 0.7, mine.y + Math.sin(a) * rockR * 0.7);
+      ctx.lineTo(mine.x + Math.cos(a) * (rockR + 4.5), mine.y + Math.sin(a) * (rockR + 4.5));
       ctx.stroke();
+    }
+    // The eye: blinks, so the belt feels armed.
+    const blink = Math.sin(state.time * 4 + mine.x) > 0;
+    if (blink) {
+      const glow = ctx.createRadialGradient(mine.x, mine.y, 0.5, mine.x, mine.y, 8);
+      glow.addColorStop(0, 'rgba(255, 120, 130, 0.75)');
+      glow.addColorStop(1, 'rgba(255, 120, 130, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(mine.x - 8, mine.y - 8, 16, 16);
     }
     ctx.fillStyle = blink ? '#ffd7da' : PALETTE.danger;
     ctx.beginPath();
-    ctx.arc(mine.x, mine.y, 5.5, 0, Math.PI * 2);
+    ctx.arc(mine.x, mine.y, 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -427,6 +494,7 @@ function drawOneWorld(ctx, state, site) {
 
   drawWorldSurface(ctx, site);
   drawTerminator(ctx, site);
+  if (site.kind === 'shard') drawShardSpires(ctx, site);
   if (site.kind === 'ringed') {
     drawRingShadow(ctx, site);
     drawPlanetRingFront(ctx, site);
@@ -494,6 +562,22 @@ function drawTerminator(ctx, site) {
   shade.addColorStop(1, 'rgba(4, 10, 20, 0.42)');
   ctx.fillStyle = shade;
   ctx.fillRect(site.x - site.radius, site.y - site.radius, site.radius * 2, site.radius * 2);
+  // Limb darkening: the disc's edge falls away like a sphere's, so
+  // every world has volume instead of reading as a flat sticker.
+  const limb = ctx.createRadialGradient(site.x, site.y, site.radius * 0.55, site.x, site.y, site.radius);
+  limb.addColorStop(0, 'rgba(4, 10, 20, 0)');
+  limb.addColorStop(1, 'rgba(4, 10, 20, 0.3)');
+  ctx.fillStyle = limb;
+  ctx.fillRect(site.x - site.radius, site.y - site.radius, site.radius * 2, site.radius * 2);
+  // A soft sheen where the light grazes the north-west limb.
+  const sheen = ctx.createRadialGradient(
+    site.x - site.radius * 0.55, site.y - site.radius * 0.6, 1,
+    site.x - site.radius * 0.55, site.y - site.radius * 0.6, site.radius * 0.85
+  );
+  sheen.addColorStop(0, 'rgba(255, 252, 240, 0.2)');
+  sheen.addColorStop(1, 'rgba(255, 252, 240, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(site.x - site.radius, site.y - site.radius, site.radius * 2, site.radius * 2);
   ctx.restore();
 }
 
@@ -537,6 +621,45 @@ function drawPlanetRingFront(ctx, site) {
   ctx.stroke();
 }
 
+// Crystal spires standing off THORN's rim: the shard world grows its
+// glass outward, so the silhouette itself is crystalline.
+function drawShardSpires(ctx, site) {
+  const spires = [
+    { a: -2.25, len: 0.42, w: 0.16 },
+    { a: -0.7, len: 0.34, w: 0.13 },
+    { a: 0.85, len: 0.38, w: 0.15 },
+    { a: 2.4, len: 0.28, w: 0.11 },
+  ];
+  for (const spire of spires) {
+    const bx = site.x + Math.cos(spire.a) * site.radius * 0.86;
+    const by = site.y + Math.sin(spire.a) * site.radius * 0.86;
+    const tx = site.x + Math.cos(spire.a) * site.radius * (1 + spire.len);
+    const ty = site.y + Math.sin(spire.a) * site.radius * (1 + spire.len);
+    const px = -Math.sin(spire.a) * site.radius * spire.w;
+    const py = Math.cos(spire.a) * site.radius * spire.w;
+    ctx.fillStyle = 'rgba(205, 190, 250, 0.92)';
+    ctx.beginPath();
+    ctx.moveTo(bx + px, by + py);
+    ctx.lineTo(tx, ty);
+    ctx.lineTo(bx - px, by - py);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(120, 95, 190, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(tx, ty);
+    ctx.lineTo(bx - px, by - py);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(bx + px, by + py);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+  }
+}
+
 // A moonlet on a faint orbit arc: the giant has company, so it is a
 // place with weather and moons, not a disc with a ring sticker.
 function drawMoonlet(ctx, site) {
@@ -578,7 +701,8 @@ function drawWorldSurface(ctx, site) {
   const y = site.y;
   const r = site.radius;
   if (site.kind === 'ocean') {
-    // Two continent masses and one bright glint on the lit water.
+    // Open water, two green continents, cracked ice floes drifting on
+    // the shallows, and one bright glint where the light hits the sea.
     ctx.fillStyle = 'rgba(46, 140, 120, 0.85)';
     ctx.beginPath();
     ctx.ellipse(x - r * 0.34, y - r * 0.3, r * 0.42, r * 0.3, -0.5, 0, Math.PI * 2);
@@ -586,8 +710,26 @@ function drawWorldSurface(ctx, site) {
     ctx.beginPath();
     ctx.ellipse(x + r * 0.36, y + r * 0.34, r * 0.34, r * 0.24, 0.4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 2.4;
+    for (const [fx, fy, fs] of [[-0.05, 0.42, 0.3], [0.42, -0.38, 0.22], [-0.55, 0.15, 0.18]]) {
+      ctx.fillStyle = 'rgba(235, 248, 252, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(x + (fx - fs) * r, y + fy * r);
+      ctx.lineTo(x + fx * r, y + (fy - fs * 0.7) * r);
+      ctx.lineTo(x + (fx + fs) * r, y + (fy - fs * 0.2) * r);
+      ctx.lineTo(x + (fx + fs * 0.4) * r, y + (fy + fs * 0.6) * r);
+      ctx.lineTo(x + (fx - fs * 0.5) * r, y + (fy + fs * 0.5) * r);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(110, 175, 205, 0.85)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(x + (fx - fs * 0.6) * r, y + fy * r);
+      ctx.lineTo(x + fx * r, y + (fy + fs * 0.25) * r);
+      ctx.lineTo(x + (fx + fs * 0.55) * r, y + (fy - fs * 0.1) * r);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(x, y, r * 0.62, Math.PI * 1.15, Math.PI * 1.55);
     ctx.stroke();
@@ -597,7 +739,8 @@ function drawWorldSurface(ctx, site) {
     ctx.arc(x + r * 0.2, y + r * 0.1, r * 0.5, 0.5, 1.6);
     ctx.stroke();
   } else if (site.kind === 'ringed') {
-    // Layered cloud bands, then one storm oval with a lit rim.
+    // Layered cloud bands with soft shadows between them, so the
+    // giant's weather has depth, then one storm oval with a lit rim.
     const bands = [
       [-0.62, 0.2, 'rgba(255,240,205,0.5)'],
       [-0.3, 0.24, 'rgba(170,110,50,0.45)'],
@@ -606,6 +749,10 @@ function drawWorldSurface(ctx, site) {
       [0.62, 0.18, 'rgba(255,240,205,0.32)'],
     ];
     for (const [off, h, color] of bands) {
+      ctx.fillStyle = 'rgba(90, 55, 20, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + (off + h * 0.55) * r, r * 1.02, h * r * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.ellipse(x, y + off * r, r * 1.02, h * r, 0, 0, Math.PI * 2);
@@ -638,9 +785,25 @@ function drawWorldSurface(ctx, site) {
     ctx.beginPath();
     ctx.ellipse(x + r * 0.28, y + r * 0.3, r * 0.26, r * 0.15, 0.1, 0, Math.PI * 2);
     ctx.fill();
+    // Specular glint: the fluid giant catches the light like an ocean.
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.68, Math.PI * 1.12, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.arc(x + r * 0.15, y + r * 0.05, r * 0.55, Math.PI * 1.2, Math.PI * 1.55);
+    ctx.stroke();
   } else if (site.kind === 'volcanic') {
-    // Two lava lakes with dark crust rims, and an ash plume drifting off.
+    // Two lava lakes that glow through their crust, and an ash plume.
     for (const [lx, ly, lr] of [[-0.3, 0.22, 0.3], [0.34, -0.26, 0.22]]) {
+      const glow = ctx.createRadialGradient(x + lx * r, y + ly * r, 1, x + lx * r, y + ly * r, lr * r * 2.1);
+      glow.addColorStop(0, 'rgba(255, 150, 60, 0.5)');
+      glow.addColorStop(1, 'rgba(255, 150, 60, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x + lx * r - lr * r * 2.1, y + ly * r - lr * r * 2.1, lr * r * 4.2, lr * r * 4.2);
       ctx.fillStyle = 'rgba(40, 16, 10, 0.85)';
       ctx.beginPath();
       ctx.arc(x + lx * r, y + ly * r, lr * r * 1.25, 0, Math.PI * 2);
@@ -654,6 +817,15 @@ function drawWorldSurface(ctx, site) {
       ctx.arc(x + lx * r - lr * r * 0.3, y + ly * r - lr * r * 0.3, lr * r * 0.42, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Lava veins crawling between the lakes.
+    ctx.strokeStyle = 'rgba(255, 170, 80, 0.75)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.3, y + r * 0.22);
+    ctx.lineTo(x - r * 0.05, y + r * 0.02);
+    ctx.lineTo(x + r * 0.18, y - r * 0.12);
+    ctx.lineTo(x + r * 0.34, y - r * 0.26);
+    ctx.stroke();
     ctx.fillStyle = 'rgba(90, 70, 66, 0.5)';
     ctx.beginPath();
     ctx.moveTo(x + r * 0.1, y - r * 0.5);
@@ -704,6 +876,13 @@ function drawWorldSurface(ctx, site) {
     ctx.beginPath();
     ctx.arc(x - r * 0.08, y - r * 0.05, r * 0.14, 0, Math.PI * 2);
     ctx.fill();
+    // Green cloud wisps drifting over the crystal: weather above glass.
+    ctx.fillStyle = 'rgba(240, 255, 248, 0.34)';
+    for (const [wx, wy, ww] of [[-0.25, -0.42, 0.62], [0.3, 0.08, 0.5], [-0.1, 0.48, 0.55]]) {
+      ctx.beginPath();
+      ctx.ellipse(x + wx * r, y + wy * r, ww * r, ww * r * 0.26, -0.18, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else if (site.kind === 'shard') {
     ctx.fillStyle = 'rgba(70, 55, 120, 0.5)';
     ctx.beginPath();
@@ -1353,6 +1532,94 @@ export function drawContractMarkers(ctx, state) {
   }
 }
 
+// The derelict west of QUIETUS: a survey ship that did not make it
+// home — snapped hull, bent mast, debris trailing off, one amber
+// beacon still blinking. Scenery only; the place tells its own story.
+function drawDerelict(ctx, state) {
+  const x = 258;
+  const y = 348;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-0.42);
+  // Debris shards trailing the break.
+  ctx.fillStyle = 'rgba(150, 140, 125, 0.8)';
+  for (const [dx, dy, s] of [[26, 9, 3.2], [34, 3, 2.2], [22, 15, 1.8], [-24, -10, 2]]) {
+    ctx.beginPath();
+    ctx.moveTo(dx, dy - s);
+    ctx.lineTo(dx + s * 1.4, dy + s * 0.6);
+    ctx.lineTo(dx - s, dy + s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Stern section: torn hull with a lit rim on the north-west edge.
+  ctx.fillStyle = '#5d5546';
+  ctx.beginPath();
+  ctx.moveTo(-20, -5);
+  ctx.lineTo(-4, -7);
+  ctx.lineTo(2, -2);
+  ctx.lineTo(-3, 1);
+  ctx.lineTo(3, 4);
+  ctx.lineTo(-6, 7);
+  ctx.lineTo(-20, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 224, 180, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-20, -5);
+  ctx.lineTo(-4, -7);
+  ctx.stroke();
+  // Bow section, drifted apart across the break.
+  ctx.fillStyle = '#6b6152';
+  ctx.beginPath();
+  ctx.moveTo(9, -4);
+  ctx.lineTo(22, -1);
+  ctx.lineTo(24, 2);
+  ctx.lineTo(10, 5);
+  ctx.lineTo(13, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 224, 180, 0.5)';
+  ctx.beginPath();
+  ctx.moveTo(9, -4);
+  ctx.lineTo(22, -1);
+  ctx.stroke();
+  // Bent mast and a snapped antenna.
+  ctx.strokeStyle = '#8a7d68';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-8, -6);
+  ctx.lineTo(-13, -17);
+  ctx.lineTo(-9, -20);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(14, -3);
+  ctx.lineTo(20, -11);
+  ctx.stroke();
+  // Dark portholes.
+  ctx.fillStyle = '#141a20';
+  for (const px of [-14, -8, 14]) {
+    ctx.beginPath();
+    ctx.arc(px, 0, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  // The beacon that outlived the crew.
+  const blink = Math.sin(state.time * 2.2) > 0.35;
+  if (blink) {
+    const glow = ctx.createRadialGradient(x - 12, y - 16, 0.5, x - 12, y - 16, 9);
+    glow.addColorStop(0, 'rgba(255, 190, 90, 0.9)');
+    glow.addColorStop(1, 'rgba(255, 190, 90, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 21, y - 25, 18, 18);
+    ctx.fillStyle = '#ffcf87';
+    ctx.beginPath();
+    ctx.arc(x - 12, y - 16, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  drawMapLabel(ctx, 'DERELICT', x, y + 24, 10, PALETTE.muted, 'center', 0.5);
+}
+
 export function renderMap(ctx, state) {
   drawMapBackdrop(ctx, state);
   drawGravityWells(ctx, state);
@@ -1360,6 +1627,7 @@ export function renderMap(ctx, state) {
   drawMineBelt(ctx, state);
   drawFuelCaches(ctx, state);
   drawHomeBeacon(ctx, state);
+  drawDerelict(ctx, state);
   drawWorlds(ctx, state);
   // Chart annotations sit on top of the worlds they annotate.
   drawLaneLabels(ctx, state);
